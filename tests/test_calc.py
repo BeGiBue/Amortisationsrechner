@@ -1,0 +1,86 @@
+"""Tests der reinen Rechenlogik (ohne Home Assistant lauffähig)."""
+
+from datetime import date
+import importlib.util
+from pathlib import Path
+import sys
+
+_spec = importlib.util.spec_from_file_location(
+    "calc",
+    Path(__file__).parents[1] / "custom_components" / "pv_amortisation" / "calc.py",
+)
+calc = importlib.util.module_from_spec(_spec)
+sys.modules["calc"] = calc  # dataclasses brauchen das Modul in sys.modules
+_spec.loader.exec_module(calc)
+
+H = calc.HourData
+CFG = calc.PriceSettings(fixed_import=0.30, fixed_export=0.08, own_prices_from=1000.0)
+
+
+def test_self_consumption_with_battery():
+    h = H(start=0, pv=5, grid_export=2, battery_charge=1, battery_discharge=0.5)
+    assert h.self_consumption == 2.5
+
+
+def test_grid_charged_battery_cancels_out():
+    night = H(start=0, battery_charge=2)
+    morning = H(start=3600, battery_discharge=2)
+    assert night.self_consumption + morning.self_consumption == 0
+
+
+def test_before_date_uses_dashboard_cost():
+    st = calc.PriceState()
+    h = H(start=0, pv=2, grid_import=1, cost=0.40, cost_kwh=1,
+          grid_export=1, compensation=0.07, compensation_kwh=1)
+    # Eigenverbrauch 1 kWh * 0,40 + Einspeisung 1 kWh * 0,07
+    assert abs(calc.hour_savings(h, CFG, st) - 0.47) < 1e-9
+    assert st.last_import_price == 0.40
+
+
+def test_before_date_without_import_uses_last_price():
+    st = calc.PriceState(last_import_price=0.35)
+    h = H(start=0, pv=1)
+    ip, _ = calc.hour_prices(h, CFG, st)
+    assert ip == 0.35
+
+
+def test_before_date_without_any_cost_uses_fixed():
+    st = calc.PriceState()
+    ip, ep = calc.hour_prices(H(start=0, pv=1), CFG, st)
+    assert (ip, ep) == (0.30, 0.08)
+
+
+def test_after_date_sensor_wins_over_dashboard():
+    st = calc.PriceState()
+    h = H(start=2000, pv=1, cost=0.5, cost_kwh=1, sensor_import_price=0.22)
+    ip, ep = calc.hour_prices(h, CFG, st)
+    assert ip == 0.22
+    assert ep == 0.08  # kein Einspeise-Sensor -> Festpreis
+
+
+def test_after_date_without_sensor_uses_fixed():
+    ip, _ = calc.hour_prices(H(start=2000, cost=0.5, cost_kwh=1), CFG, calc.PriceState())
+    assert ip == 0.30
+
+
+def test_convert_price_units():
+    assert calc.convert_price(30, "ct/kWh") == 0.30
+    assert calc.convert_price(120, "EUR/MWh") == 0.12
+    assert calc.convert_price(0.3, "€/kWh") == 0.3
+
+
+def test_summary_and_forecast():
+    daily = {"2026-01-01": 2.0, "2026-06-30": 3.0, "2026-12-19": 1.0}
+    s = calc.summarize(daily, start_savings=100, investment=1000, today=date(2026, 12, 19))
+    assert s.total == 106
+    assert round(s.percent, 1) == 10.6
+    assert s.remaining == 894
+    assert s.today == 1.0 and s.month == 1.0 and s.year == 6.0
+    # 6 € in 353 Tagen -> Rest 894 € dauert 52599 Tage
+    assert s.payback_date is not None and s.payback_date.year > 2100
+
+
+def test_payback_already_reached():
+    daily = {"2026-01-01": 600.0, "2026-02-01": 500.0}
+    d = calc.payback_date(daily, 0, 1000, date(2026, 12, 19))
+    assert d == date(2026, 2, 1)

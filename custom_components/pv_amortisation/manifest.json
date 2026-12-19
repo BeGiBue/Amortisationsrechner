@@ -1,0 +1,19 @@
+{
+  "domain": "pv_amortisation",
+  "name": "PV Amortisation",
+  "codeowners": [
+    "@BeGiBue"
+  ],
+  "config_flow": true,
+  "single_config_entry": true,
+  "dependencies": [
+    "energy",
+    "recorder"
+  ],
+  "documentation": "https://github.com/BeGiBue/Ammortisationsrechner",
+  "issue_tracker": "https://github.com/BeGiBue/Ammortisationsrechner/issues",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "requirements": [],
+  "version": "0.1.0"
+}

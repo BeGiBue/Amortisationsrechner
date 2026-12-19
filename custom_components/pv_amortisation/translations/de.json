@@ -1,0 +1,93 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "PV Amortisation",
+        "description": "Die Energiemengen kommen aus dem Energie-Dashboard. Dort muss eine PV-Anlage eingetragen sein.",
+        "data": {
+          "investment": "Anschaffungskosten",
+          "commissioning_date": "Inbetriebnahme",
+          "start_savings": "Ersparnis vor Statistikbeginn",
+          "price_import": "Strompreis (Festpreis)",
+          "price_export": "Einspeisevergütung (Festpreis)",
+          "price_import_entity": "Strompreis-Sensor (optional)",
+          "price_export_entity": "Einspeisevergütungs-Sensor (optional)",
+          "price_from": "Eigene Preise gelten ab"
+        },
+        "data_description": {
+          "investment": "Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen.",
+          "commissioning_date": "Statistik vor diesem Tag wird ignoriert.",
+          "start_savings": "Ersparnis aus der Zeit, bevor Home Assistant Daten hatte (z. B. aus der Wechselrichter-App).",
+          "price_import": "Gilt ab dem Datum unten, wenn kein Sensor da ist, und vorher für Stunden ohne Dashboard-Kosten.",
+          "price_export": "Wie beim Strompreis.",
+          "price_import_entity": "Hat ab dem Datum unten immer Vorrang. Braucht state_class: measurement, damit auch vergangene Stunden zählen. €/kWh, ct/kWh oder €/MWh.",
+          "price_export_entity": "Wie beim Strompreis-Sensor.",
+          "price_from": "Davor werden die Kosten aus dem Energie-Dashboard verwendet. Leer = ab Installation der Integration. Änderung rechnet alles neu."
+        }
+      }
+    },
+    "error": {
+      "no_solar": "Im Energie-Dashboard ist keine PV-Anlage eingetragen."
+    },
+    "abort": {
+      "single_instance_allowed": "PV Amortisation ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "PV Amortisation",
+        "data": {
+          "investment": "Anschaffungskosten",
+          "commissioning_date": "Inbetriebnahme",
+          "start_savings": "Ersparnis vor Statistikbeginn",
+          "price_import": "Strompreis (Festpreis)",
+          "price_export": "Einspeisevergütung (Festpreis)",
+          "price_import_entity": "Strompreis-Sensor (optional)",
+          "price_export_entity": "Einspeisevergütungs-Sensor (optional)",
+          "price_from": "Eigene Preise gelten ab"
+        },
+        "data_description": {
+          "investment": "Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen.",
+          "commissioning_date": "Statistik vor diesem Tag wird ignoriert.",
+          "start_savings": "Ersparnis aus der Zeit, bevor Home Assistant Daten hatte (z. B. aus der Wechselrichter-App).",
+          "price_import": "Gilt ab dem Datum unten, wenn kein Sensor da ist, und vorher für Stunden ohne Dashboard-Kosten.",
+          "price_export": "Wie beim Strompreis.",
+          "price_import_entity": "Hat ab dem Datum unten immer Vorrang. Braucht state_class: measurement, damit auch vergangene Stunden zählen. €/kWh, ct/kWh oder €/MWh.",
+          "price_export_entity": "Wie beim Strompreis-Sensor.",
+          "price_from": "Davor werden die Kosten aus dem Energie-Dashboard verwendet. Leer = ab Installation der Integration. Änderung rechnet alles neu."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "savings_total": {
+        "name": "Ersparnis gesamt"
+      },
+      "amortisation": {
+        "name": "Amortisation"
+      },
+      "remaining": {
+        "name": "Restbetrag"
+      },
+      "payback_date": {
+        "name": "Amortisiert am"
+      },
+      "savings_today": {
+        "name": "Ersparnis heute"
+      },
+      "savings_month": {
+        "name": "Ersparnis diesen Monat"
+      },
+      "savings_year": {
+        "name": "Ersparnis dieses Jahr"
+      }
+    },
+    "button": {
+      "recalculate": {
+        "name": "Neu berechnen"
+      }
+    }
+  }
+}

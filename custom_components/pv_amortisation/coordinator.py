@@ -1,0 +1,388 @@
+"""Koordinator: liest Statistiken stündlich und rechnet die Ersparnis fort."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import date, datetime, timedelta
+import hashlib
+import json
+from typing import Any
+
+from homeassistant.components.recorder import get_instance
+from homeassistant.components.recorder.statistics import (
+    get_metadata,
+    statistics_during_period,
+)
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, UnitOfEnergy
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
+
+from .calc import (
+    HourData,
+    PriceSettings,
+    PriceState,
+    Summary,
+    convert_price,
+    hour_savings,
+    summarize,
+)
+from .const import (
+    CHUNK_DAYS,
+    CONF_COMMISSIONING_DATE,
+    CONF_INVESTMENT,
+    CONF_PRICE_EXPORT,
+    CONF_PRICE_EXPORT_ENTITY,
+    CONF_PRICE_FROM,
+    CONF_PRICE_IMPORT,
+    CONF_PRICE_IMPORT_ENTITY,
+    CONF_START_SAVINGS,
+    DOMAIN,
+    LOGGER,
+    RECALC_KEYS,
+    STATS_DELAY_MINUTES,
+    STORAGE_VERSION,
+)
+from .energy_source import EnergyStats, async_get_energy_stats
+
+HOUR = 3600
+
+
+def _ts(value: Any) -> float:
+    """Statistik-Zeitstempel (float oder datetime) -> UTC-Timestamp."""
+    if isinstance(value, datetime):
+        return value.timestamp()
+    return float(value)
+
+
+def _local_midnight_ts(value: str | None) -> float | None:
+    if not value:
+        return None
+    return dt_util.start_of_local_day(date.fromisoformat(value)).timestamp()
+
+
+def _floor_hour(ts: float) -> float:
+    return ts - (ts % HOUR)
+
+
+class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
+    """Hält den Rechenstand und aktualisiert ihn stündlich."""
+
+    config_entry: ConfigEntry
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        super().__init__(
+            hass,
+            LOGGER,
+            name=DOMAIN,
+            update_interval=timedelta(minutes=30),
+            config_entry=entry,
+        )
+        self._store: Store[dict[str, Any]] = Store(
+            hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
+        )
+        self._lock = asyncio.Lock()
+        self._state: dict[str, Any] | None = None
+
+    # ------------------------------------------------------------------ Konfig
+
+    @property
+    def conf(self) -> dict[str, Any]:
+        return {**self.config_entry.data, **self.config_entry.options}
+
+    def _signature(self) -> str:
+        relevant = {k: self.conf.get(k) for k in RECALC_KEYS}
+        return hashlib.sha1(json.dumps(relevant, sort_keys=True).encode()).hexdigest()
+
+    @property
+    def own_prices_from(self) -> float:
+        """Ab wann eigene Preise gelten (Standard: Installation der Integration)."""
+        configured = _local_midnight_ts(self.conf.get(CONF_PRICE_FROM))
+        if configured is not None:
+            return configured
+        assert self._state is not None
+        return self._state["installed_at"]
+
+    @property
+    def diagnostics(self) -> dict[str, Any]:
+        st = self._state or {}
+        until = st.get("processed_until")
+        return {
+            "berechnet_bis": dt_util.utc_from_timestamp(until).isoformat() if until else None,
+            "eigene_preise_ab": dt_util.utc_from_timestamp(self.own_prices_from).isoformat()
+            if self._state
+            else None,
+            "preisquellen_stunden": st.get("source_counts", {}),
+        }
+
+    # --------------------------------------------------------------- Zustand
+
+    def _fresh_state(self, installed_at: float | None = None) -> dict[str, Any]:
+        return {
+            "installed_at": installed_at or dt_util.utcnow().timestamp(),
+            "signature": self._signature(),
+            "processed_until": None,
+            "daily": {},
+            "last_import_price": None,
+            "last_export_price": None,
+            "source_counts": {},
+        }
+
+    async def _async_load(self) -> None:
+        stored = await self._store.async_load()
+        self._state = stored or self._fresh_state()
+        if stored is None:
+            await self._store.async_save(self._state)
+
+    def _reset(self) -> None:
+        assert self._state is not None
+        self._state = self._fresh_state(self._state["installed_at"])
+
+    # ----------------------------------------------------------------- Update
+
+    async def _async_update_data(self) -> Summary:
+        async with self._lock:
+            if self._state is None:
+                await self._async_load()
+            assert self._state is not None
+            if self._state["signature"] != self._signature():
+                LOGGER.info("Preis-/Datumsoptionen geändert, rechne komplett neu")
+                self._reset()
+            try:
+                await self._async_process()
+            except UpdateFailed:
+                raise
+            except Exception as err:  # noqa: BLE001
+                raise UpdateFailed(f"Berechnung fehlgeschlagen: {err}") from err
+            await self._store.async_save(self._state)
+            return self._summary()
+
+    async def async_recalculate(self) -> None:
+        """Komplette Neuberechnung (Button)."""
+        async with self._lock:
+            if self._state is None:
+                await self._async_load()
+            self._reset()
+        await self.async_refresh()
+
+    def _summary(self) -> Summary:
+        assert self._state is not None
+        return summarize(
+            self._state["daily"],
+            float(self.conf.get(CONF_START_SAVINGS) or 0),
+            float(self.conf.get(CONF_INVESTMENT) or 0),
+            dt_util.now().date(),
+        )
+
+    # ------------------------------------------------------------- Rechnung
+
+    async def _async_process(self) -> None:
+        assert self._state is not None
+        stats = await async_get_energy_stats(self.hass)
+        if not stats.solar:
+            raise UpdateFailed("Im Energie-Dashboard ist keine PV-Anlage eingetragen")
+
+        end = _floor_hour(
+            (dt_util.utcnow() - timedelta(minutes=STATS_DELAY_MINUTES)).timestamp()
+        )
+        start = self._state["processed_until"]
+        if start is None:
+            start = await self._async_history_start(stats)
+            if start is None:
+                LOGGER.debug("Noch keine PV-Statistik vorhanden")
+                return
+        if start >= end:
+            return
+
+        cfg = PriceSettings(
+            fixed_import=float(self.conf.get(CONF_PRICE_IMPORT) or 0),
+            fixed_export=float(self.conf.get(CONF_PRICE_EXPORT) or 0),
+            own_prices_from=self.own_prices_from,
+        )
+        pstate = PriceState(
+            self._state["last_import_price"],
+            self._state["last_export_price"],
+            dict(self._state["source_counts"]),
+        )
+        price_units = await self._async_price_units()
+        daily: dict[str, float] = self._state["daily"]
+        processed_until = start
+
+        cursor = start
+        while cursor < end:
+            chunk_end = min(cursor + CHUNK_DAYS * 86400, end)
+            hours = await self._async_fetch_hours(stats, cursor, chunk_end, price_units)
+            for ts in sorted(hours):
+                saving = hour_savings(hours[ts], cfg, pstate)
+                key = dt_util.as_local(dt_util.utc_from_timestamp(ts)).date().isoformat()
+                daily[key] = daily.get(key, 0.0) + saving
+                processed_until = ts + HOUR
+            cursor = chunk_end
+
+        # Nur bis zur letzten Stunde mit Daten fortschreiben: fehlt eine Stunde
+        # noch (Recorder hängt hinterher), wird sie beim nächsten Lauf geholt.
+        self._state["processed_until"] = processed_until
+        self._state["last_import_price"] = pstate.last_import_price
+        self._state["last_export_price"] = pstate.last_export_price
+        self._state["source_counts"] = pstate.source_counts
+
+    async def _async_history_start(self, stats: EnergyStats) -> float | None:
+        """Erste Stunde mit PV-Daten (frühestens Inbetriebnahme)."""
+        rows = await get_instance(self.hass).async_add_executor_job(
+            statistics_during_period,
+            self.hass,
+            datetime(2000, 1, 1, tzinfo=dt_util.UTC),
+            None,
+            set(stats.solar),
+            "month",
+            None,
+            {"change"},
+        )
+        starts = [_ts(r["start"]) for rs in rows.values() for r in rs]
+        if not starts:
+            return None
+        first = min(starts)
+        commissioning = _local_midnight_ts(self.conf.get(CONF_COMMISSIONING_DATE))
+        if commissioning is not None:
+            first = max(first, _floor_hour(commissioning))
+        return first
+
+    async def _async_price_units(self) -> dict[str, str | None]:
+        """Einheit der Preis-Sensoren (aus Statistik-Metadaten, sonst Zustand)."""
+        entities = [
+            e
+            for e in (
+                self.conf.get(CONF_PRICE_IMPORT_ENTITY),
+                self.conf.get(CONF_PRICE_EXPORT_ENTITY),
+            )
+            if e
+        ]
+        if not entities:
+            return {}
+        meta = await get_instance(self.hass).async_add_executor_job(
+            lambda: get_metadata(self.hass, statistic_ids=set(entities))
+        )
+        units: dict[str, str | None] = {}
+        for ent in entities:
+            if ent in meta:
+                units[ent] = meta[ent][1].get("unit_of_measurement")
+            elif (state := self.hass.states.get(ent)) is not None:
+                units[ent] = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+                LOGGER.warning(
+                    "%s hat keine Langzeitstatistik (state_class: measurement fehlt). "
+                    "Für vergangene Stunden wird der Festpreis verwendet",
+                    ent,
+                )
+            else:
+                units[ent] = None
+        return units
+
+    def _live_price(self, entity_id: str | None, unit: str | None) -> float | None:
+        if not entity_id or (state := self.hass.states.get(entity_id)) is None:
+            return None
+        try:
+            return convert_price(float(state.state), unit)
+        except (TypeError, ValueError):
+            return None
+
+    async def _async_fetch_hours(
+        self,
+        stats: EnergyStats,
+        start_ts: float,
+        end_ts: float,
+        price_units: dict[str, str | None],
+    ) -> dict[float, HourData]:
+        """Holt alle Stundenwerte im Bereich und fasst sie je Stunde zusammen."""
+        instance = get_instance(self.hass)
+        start = dt_util.utc_from_timestamp(start_ts)
+        end = dt_util.utc_from_timestamp(end_ts)
+
+        energy = await instance.async_add_executor_job(
+            statistics_during_period,
+            self.hass,
+            start,
+            end,
+            stats.energy_ids,
+            "hour",
+            {"energy": UnitOfEnergy.KILO_WATT_HOUR},
+            {"change"},
+        )
+        money = {}
+        if stats.money_ids:
+            money = await instance.async_add_executor_job(
+                statistics_during_period,
+                self.hass, start, end, stats.money_ids, "hour", None, {"change"},
+            )
+        price_ids = {e for e in price_units if e}
+        prices = {}
+        if price_ids:
+            prices = await instance.async_add_executor_job(
+                statistics_during_period,
+                self.hass, start, end, price_ids, "hour", None, {"mean"},
+            )
+
+        def series(rows: dict, stat_id: str | None, key: str = "change") -> dict[float, float]:
+            if stat_id is None:
+                return {}
+            return {
+                _ts(r["start"]): float(r[key])
+                for r in rows.get(stat_id, [])
+                if r.get(key) is not None
+            }
+
+        hours: dict[float, HourData] = {}
+
+        def hour(ts: float) -> HourData:
+            return hours.setdefault(ts, HourData(start=ts))
+
+        for sid in stats.solar:
+            for ts, v in series(energy, sid).items():
+                hour(ts).pv += v
+        for sid in stats.battery_charge:
+            for ts, v in series(energy, sid).items():
+                hour(ts).battery_charge += v
+        for sid in stats.battery_discharge:
+            for ts, v in series(energy, sid).items():
+                hour(ts).battery_discharge += v
+
+        for flow in stats.grid_import:
+            kwh = series(energy, flow.stat_energy)
+            cost = series(money, flow.stat_money)
+            for ts, v in kwh.items():
+                h = hour(ts)
+                h.grid_import += v
+                if ts in cost:
+                    h.cost = (h.cost or 0.0) + cost[ts]
+                    h.cost_kwh += v
+        for flow in stats.grid_export:
+            kwh = series(energy, flow.stat_energy)
+            comp = series(money, flow.stat_money)
+            for ts, v in kwh.items():
+                h = hour(ts)
+                h.grid_export += v
+                if ts in comp:
+                    h.compensation = (h.compensation or 0.0) + comp[ts]
+                    h.compensation_kwh += v
+
+        # Eigene Preis-Sensoren: Stundenmittel; fehlt es für die jüngsten
+        # Stunden, aktueller Zustand.
+        now_ts = dt_util.utcnow().timestamp()
+        for conf_key, attr in (
+            (CONF_PRICE_IMPORT_ENTITY, "sensor_import_price"),
+            (CONF_PRICE_EXPORT_ENTITY, "sensor_export_price"),
+        ):
+            ent = self.conf.get(conf_key)
+            if not ent:
+                continue
+            unit = price_units.get(ent)
+            means = series(prices, ent, "mean")
+            live = self._live_price(ent, unit)
+            for ts, h in hours.items():
+                if ts in means:
+                    setattr(h, attr, convert_price(means[ts], unit))
+                elif live is not None and ts >= now_ts - 3 * HOUR:
+                    setattr(h, attr, live)
+
+        return hours

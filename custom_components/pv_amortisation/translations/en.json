@@ -1,0 +1,93 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "PV Amortisation",
+        "description": "Energy values come from the energy dashboard, which must contain a solar source.",
+        "data": {
+          "investment": "Purchase cost",
+          "commissioning_date": "Commissioning date",
+          "start_savings": "Savings before statistics start",
+          "price_import": "Electricity price (fixed)",
+          "price_export": "Feed-in tariff (fixed)",
+          "price_import_entity": "Electricity price sensor (optional)",
+          "price_export_entity": "Feed-in tariff sensor (optional)",
+          "price_from": "Own prices apply from"
+        },
+        "data_description": {
+          "investment": "Total cost incl. battery. Increase it for extensions.",
+          "commissioning_date": "Statistics before this day are ignored.",
+          "start_savings": "Savings from before Home Assistant had data (e.g. from the inverter app).",
+          "price_import": "Used from the date below when no sensor value exists, and before it for hours without dashboard costs.",
+          "price_export": "Same rules as the electricity price.",
+          "price_import_entity": "Always takes priority from the date below. Needs state_class: measurement for past hours. €/kWh, ct/kWh or €/MWh.",
+          "price_export_entity": "Same as the electricity price sensor.",
+          "price_from": "Before this, energy dashboard costs are used. Empty = from installing the integration. Changing it recalculates everything."
+        }
+      }
+    },
+    "error": {
+      "no_solar": "No solar source is configured in the energy dashboard."
+    },
+    "abort": {
+      "single_instance_allowed": "PV Amortisation is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "PV Amortisation",
+        "data": {
+          "investment": "Purchase cost",
+          "commissioning_date": "Commissioning date",
+          "start_savings": "Savings before statistics start",
+          "price_import": "Electricity price (fixed)",
+          "price_export": "Feed-in tariff (fixed)",
+          "price_import_entity": "Electricity price sensor (optional)",
+          "price_export_entity": "Feed-in tariff sensor (optional)",
+          "price_from": "Own prices apply from"
+        },
+        "data_description": {
+          "investment": "Total cost incl. battery. Increase it for extensions.",
+          "commissioning_date": "Statistics before this day are ignored.",
+          "start_savings": "Savings from before Home Assistant had data (e.g. from the inverter app).",
+          "price_import": "Used from the date below when no sensor value exists, and before it for hours without dashboard costs.",
+          "price_export": "Same rules as the electricity price.",
+          "price_import_entity": "Always takes priority from the date below. Needs state_class: measurement for past hours. €/kWh, ct/kWh or €/MWh.",
+          "price_export_entity": "Same as the electricity price sensor.",
+          "price_from": "Before this, energy dashboard costs are used. Empty = from installing the integration. Changing it recalculates everything."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "savings_total": {
+        "name": "Total savings"
+      },
+      "amortisation": {
+        "name": "Amortisation"
+      },
+      "remaining": {
+        "name": "Remaining amount"
+      },
+      "payback_date": {
+        "name": "Payback date"
+      },
+      "savings_today": {
+        "name": "Savings today"
+      },
+      "savings_month": {
+        "name": "Savings this month"
+      },
+      "savings_year": {
+        "name": "Savings this year"
+      }
+    },
+    "button": {
+      "recalculate": {
+        "name": "Recalculate"
+      }
+    }
+  }
+}
