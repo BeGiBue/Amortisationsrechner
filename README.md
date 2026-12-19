@@ -56,7 +56,7 @@ Nicht berücksichtigt: Wartung, Versicherung, Degradation, Finanzierung.
 
 ## Funktionsweise
 
-Beim ersten Start wird die gesamte Statistik einmal im Hintergrund ausgewertet (in Monatsblöcken); bis dahin sind die Sensoren „nicht verfügbar“. Danach werden alle 30 Minuten nur die neu hinzugekommenen Stunden. Der Zwischenstand liegt in `.storage/pv_amortisation.<id>`.
+Beim ersten Start wird die gesamte Statistik einmal im Hintergrund ausgewertet (in Monatsblöcken); bis dahin sind die Sensoren „nicht verfügbar“. Danach werden alle 30 Minuten nur die neu hinzugekommenen Stunden verarbeitet. Der Zwischenstand liegt in `.storage/pv_amortisation.<id>`.
 
 Die Integration liest die Konfiguration des Energie-Dashboards über interne Home-Assistant-Funktionen. Ein HA-Update kann das ändern. Bei Fehlern bitte ein Issue mit Debug-Log öffnen.
 
