@@ -25,7 +25,7 @@ from custom_components.pv_amortisation.coordinator import PVAmortisationCoordina
 from .test_integration import LEGACY, _value
 
 # Pro Stunde wie in test_integration: 1 kWh PV, 0,4 kWh Einspeisung, 0,5 kWh
-# Bezug zu 0,30 €/kWh, Vergütung 0,08 €/kWh -> 0,212 € je Stunde.
+# Bezug, Festpreise 0,30 €/kWh und 0,08 €/kWh -> 0,212 € je Stunde.
 PER_HOUR = 0.6 * 0.30 + 0.4 * 0.08
 
 
@@ -59,16 +59,17 @@ async def _base(hass, hours, skip_pv=(), house=None):
         _import(hass, "sensor.house", "kWh", "energy", meta_start, hours - first_hour, 1.1, skip)
     await async_wait_recording_done(hass)
     manager = await async_get_manager(hass)
-    await manager.async_update(
-        {"energy_sources": [{"type": "solar", "stat_energy_from": "sensor.pv"}, LEGACY]}
-    )
+    sources = [{"type": "solar", "stat_energy_from": "sensor.pv"}, LEGACY]
+    if house is not None:
+        sources.append({"type": "home", "stat_energy_to": "sensor.house"})
+    await manager.async_update({"energy_sources": sources})
     return start
 
 
 async def _entry(hass, **options) -> MockConfigEntry:
     entry = MockConfigEntry(domain=DOMAIN, title="PV Amortisation", data={}, version=2,
                             options={"investment": 100000, "start_savings": 0,
-                                     "price_import": 40, "price_export": 8, **options})
+                                     "price_import": 30, "price_export": 8, **options})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -112,7 +113,7 @@ async def test_pv_gap_is_balanced(ha, hass: HomeAssistant) -> None:
 async def test_house_gap_is_balanced(ha, hass: HomeAssistant) -> None:
     """Punkt 2: Fehlen 5 Stunden Hausverbrauch, stimmt die Summe trotzdem."""
     await _base(hass, 48, house=(0, range(10, 15)))
-    await _entry(hass, house_consumption_entity="sensor.house")
+    await _entry(hass)
     assert _total(hass) == pytest.approx(48 * PER_HOUR, abs=0.01)
     issues = ir.async_get(hass).issues
     assert not [i for i in issues if i[0] == DOMAIN]
@@ -121,7 +122,7 @@ async def test_house_gap_is_balanced(ha, hass: HomeAssistant) -> None:
 async def test_house_sensor_starts_later(ha, hass: HomeAssistant) -> None:
     """Punkt 5: Vor der ersten Statistik des Hausverbrauchs gilt die PV-Formel, mit Meldung."""
     await _base(hass, 48, house=(20, ()))
-    entry = await _entry(hass, house_consumption_entity="sensor.house")
+    entry = await _entry(hass)
     # Beide Formeln ergeben hier 0,6 kWh Eigenverbrauch je Stunde
     assert _total(hass) == pytest.approx(48 * PER_HOUR, abs=0.01)
     counts = _value(hass, "savings_total").attributes["preisquellen_stunden"]

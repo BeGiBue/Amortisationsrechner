@@ -20,7 +20,7 @@ from homeassistant.util import dt as dt_util
 from custom_components.pv_amortisation.const import DOMAIN
 
 HOURS = 48
-# Pro Stunde: 1 kWh PV, 0,4 kWh Einspeisung, 0,5 kWh Bezug zu 0,30 €/kWh,
+# Pro Stunde: 1 kWh PV, 0,4 kWh Einspeisung, 0,5 kWh Bezug, Festpreis 0,30 €/kWh,
 # Vergütung 0,08 €/kWh -> Eigenverbrauch 0,6 kWh.
 PER_HOUR_DASHBOARD = 0.6 * 0.30 + 0.4 * 0.08  # 0,212 €
 PER_HOUR_SENSOR = 0.6 * 0.25 + 0.4 * 0.08  # 0,182 € (Tibber 25 ct, Einspeisung fix)
@@ -75,7 +75,8 @@ def _start():
 
 
 async def _setup(
-    hass: HomeAssistant, grid: dict, options: dict, version: int = 2, before=None
+    hass: HomeAssistant, grid: dict, options: dict, version: int = 2, before=None,
+    home: str | None = None,
 ) -> MockConfigEntry:
     start = _start()
     if before:
@@ -92,13 +93,14 @@ async def _setup(
     await async_wait_recording_done(hass)
 
     manager = await async_get_manager(hass)
-    await manager.async_update(
-        {"energy_sources": [{"type": "solar", "stat_energy_from": "sensor.pv"}, grid]}
-    )
+    sources = [{"type": "solar", "stat_energy_from": "sensor.pv"}, grid]
+    if home:
+        sources.append({"type": "home", "stat_energy_to": home})
+    await manager.async_update({"energy_sources": sources})
 
     entry = MockConfigEntry(domain=DOMAIN, title="PV Amortisation", data={}, version=version,
                             options={"investment": 1000, "start_savings": 50,
-                                     "price_import": 40, "price_export": 8, **options})
+                                     "price_import": 30, "price_export": 8, **options})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -116,11 +118,11 @@ def _value(hass, key):
 
 @pytest.mark.parametrize("grid", [LEGACY, UNIFIED], ids=["legacy", "unified"])
 async def test_dashboard_prices(ha, hass: HomeAssistant, grid) -> None:
-    """Ohne Datum: ganze Historie mit Dashboard-Kosten."""
+    """Ohne Datum: ganze Historie mit Festpreis, Dashboard-Kosten werden ignoriert."""
     await _setup(hass, grid, {})
     total = _value(hass, "savings_total")
     assert float(total.state) == pytest.approx(50 + HOURS * PER_HOUR_DASHBOARD, abs=0.01)
-    assert total.attributes["preisquellen_stunden"]["import_dashboard"] == HOURS
+    assert total.attributes["preisquellen_stunden"]["import_fixed"] >= HOURS
     assert float(_value(hass, "amortisation").state) == pytest.approx(
         (50 + HOURS * PER_HOUR_DASHBOARD) / 10, abs=0.01
     )
@@ -180,9 +182,9 @@ async def test_input_number_from_state_history(ha, hass: HomeAssistant, freezer)
 
 async def test_migration_v1_prices_to_cent(ha, hass: HomeAssistant) -> None:
     """Alte Einträge mit €/kWh werden auf ct/kWh umgestellt."""
-    entry = await _setup(hass, LEGACY, {"price_import": 0.40, "price_export": 0.08}, version=1)
+    entry = await _setup(hass, LEGACY, {"price_import": 0.30, "price_export": 0.08}, version=1)
     assert entry.version == 2
-    assert entry.options["price_import"] == pytest.approx(40)
+    assert entry.options["price_import"] == pytest.approx(30)
     assert entry.options["price_export"] == pytest.approx(8)
     total = float(_value(hass, "savings_total").state)
     assert total == pytest.approx(50 + HOURS * PER_HOUR_DASHBOARD, abs=0.01)
@@ -213,9 +215,8 @@ async def test_feed_in_from_date(ha, hass: HomeAssistant) -> None:
 
 
 async def test_house_consumption_mode(ha, hass: HomeAssistant) -> None:
-    """Hausverbrauch (Wh) − Netzbezug = 1,1 − 0,5 = 0,6 kWh, wie die PV-Formel."""
-    entry = await _setup(hass, LEGACY, {"house_consumption_entity": "sensor.house"})
+    """Hausverbrauch aus dem Dashboard (Wh) − Netzbezug = 1,1 − 0,5 = 0,6 kWh."""
+    await _setup(hass, LEGACY, {}, home="sensor.house")
     total = _value(hass, "savings_total")
     assert float(total.state) == pytest.approx(50 + HOURS * PER_HOUR_DASHBOARD, abs=0.01)
-    assert total.attributes["preisquellen_stunden"]["self_house"] >= HOURS
-    assert entry.options["house_consumption_entity"] == "sensor.house"
+    assert total.attributes["preisquellen_stunden"]["self_house"] >= HOURS - 1

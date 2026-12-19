@@ -42,7 +42,6 @@ from .const import (
     CONF_PRICE_EXPORT_ENTITY,
     CONF_PRICE_FROM,
     CONF_FEED_IN_FROM,
-    CONF_HOUSE_ENTITY,
     CONF_PRICE_IMPORT,
     CONF_PRICE_IMPORT_ENTITY,
     CONF_START_SAVINGS,
@@ -263,7 +262,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             feed_in_from=_local_midnight_ts(self.conf.get(CONF_FEED_IN_FROM)),
         )
         price_units = await self._async_price_units()
-        house_first = await self._async_house_first(start)
+        house_first = await self._async_house_first(stats, start)
         LOGGER.info(
             "Berechne Ersparnis von %s bis %s",
             dt_util.utc_from_timestamp(start), dt_util.utc_from_timestamp(end),
@@ -308,13 +307,15 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             self._state["processed_until"] = start
         self._state["complete"] = True
 
-    async def _async_house_first(self, history_start: float) -> float | None:
+    async def _async_house_first(
+        self, stats: EnergyStats, history_start: float
+    ) -> float | None:
         """Erste Stunde mit Statistik des Hausverbrauch-Sensors.
 
         Fehlt Statistik für einen Teil des Zeitraums, gilt dort die PV-Formel und
         unter Einstellungen -> Reparaturen erscheint ein Hinweis.
         """
-        entity = self.conf.get(CONF_HOUSE_ENTITY)
+        entity = stats.home
         issue_id = f"house_statistics_{self.config_entry.entry_id}"
         if not entity:
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
@@ -441,23 +442,17 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         start = dt_util.utc_from_timestamp(start_ts)
         end = dt_util.utc_from_timestamp(end_ts)
 
-        house_entity = self.conf.get(CONF_HOUSE_ENTITY)
+        house_entity = stats.home
         energy = await instance.async_add_executor_job(
             statistics_during_period,
             self.hass,
             start,
             end,
-            stats.energy_ids | ({house_entity} if house_entity else set()),
+            stats.energy_ids,
             "hour",
             {"energy": UnitOfEnergy.KILO_WATT_HOUR},
             {"change"},
         )
-        money = {}
-        if stats.money_ids:
-            money = await instance.async_add_executor_job(
-                statistics_during_period,
-                self.hass, start, end, stats.money_ids, "hour", None, {"change"},
-            )
         price_ids = {e for e in price_units if e}
         prices = {}
         if price_ids:
@@ -492,22 +487,14 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
 
         for flow in stats.grid_import:
             kwh = series(energy, flow.stat_energy)
-            cost = series(money, flow.stat_money)
             for ts, v in kwh.items():
                 h = hour(ts)
                 h.grid_import += v
-                if ts in cost:
-                    h.cost = (h.cost or 0.0) + cost[ts]
-                    h.cost_kwh += v
         for flow in stats.grid_export:
             kwh = series(energy, flow.stat_energy)
-            comp = series(money, flow.stat_money)
             for ts, v in kwh.items():
                 h = hour(ts)
                 h.grid_export += v
-                if ts in comp:
-                    h.compensation = (h.compensation or 0.0) + comp[ts]
-                    h.compensation_kwh += v
 
         if house_entity and house_first is not None:
             house = series(energy, house_entity)

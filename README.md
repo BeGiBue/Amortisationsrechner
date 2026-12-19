@@ -1,6 +1,6 @@
 # PV Amortisation für Home Assistant
 
-Berechnet, wie viel deine PV-Anlage schon eingespart hat und wann sie sich bezahlt macht. Die Energiemengen kommen direkt aus dem **Energie-Dashboard** von Home Assistant, inklusive der bereits aufgezeichneten Vergangenheit.
+Berechnet, wie viel deine PV-Anlage schon eingespart hat und wann sie sich bezahlt macht. Alle Energiemengen kommen aus dem Energie-Dashboard von Home Assistant, auch die bereits aufgezeichnete Vergangenheit. Die Preise trägst du in der Integration ein.
 
 ## Installation
 
@@ -8,7 +8,7 @@ Berechnet, wie viel deine PV-Anlage schon eingespart hat und wann sie sich bezah
 2. „PV Amortisation“ installieren und Home Assistant neu starten.
 3. Einstellungen → Geräte & Dienste → Integration hinzufügen → **PV Amortisation**.
 
-Voraussetzung: Im Energie-Dashboard ist eine PV-Anlage eingetragen (Netz und Batterie, falls vorhanden, ebenfalls).
+Voraussetzung: Im Energie-Dashboard ist mindestens eine PV-Anlage eingetragen. Die Integration nutzt dort alle PV-Anlagen, Netzbezug und Einspeisung, Batterien und, wenn vorhanden, den Hausverbrauch. Ein Balkonkraftwerk zählt mit, sobald es im Dashboard steht. Dann gehören seine Kosten in die Anschaffungskosten.
 
 ## Einstellungen
 
@@ -17,10 +17,9 @@ Voraussetzung: Im Energie-Dashboard ist eine PV-Anlage eingetragen (Netz und Bat
 | Anschaffungskosten | Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen. |
 | Inbetriebnahme | Statistik vor diesem Tag wird ignoriert (optional). |
 | Ersparnis vor Statistikbeginn | Ersparnis aus der Zeit, bevor HA Daten hatte, z. B. aus der Wechselrichter-App (optional). |
-| Hausverbrauch-Sensor | Optional. kWh-Zähler für den gesamten Verbrauch im Haus, ohne das Laden der Batterie. Ein Balkonkraftwerk gehört dazu, wenn seine Kosten in den Anschaffungskosten stecken. |
-| Strompreis / Einspeisevergütung (Festpreis) | Rückfallwert in ct/kWh, mindestens 0,01. |
+| Strompreis / Einspeisevergütung (Festpreis) | In ct/kWh, mindestens 0,01. Gilt vor „Eigene Preise gelten ab“ und danach, solange die Preis-Entität noch keinen Wert hatte. |
 | Strompreis-Entität / Vergütungs-Entität | Eigene Preise als `sensor`, `input_number` oder `number`, z. B. Tibber (optional). Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh. Jeder gelesene Preis wird gemerkt. |
-| Eigene Preise gelten ab | Ab diesem Tag gelten deine eigenen Preise. Leer = ab Installation der Integration. |
+| Eigene Preise gelten ab | Ab diesem Tag gelten die Preis-Entitäten, davor nur die Festpreise. Leer = ab Installation der Integration. |
 | Einspeisevergütung ab | Vor diesem Tag wird Einspeisung mit 0 bewertet, z. B. bis zur Anmeldung beim Netzbetreiber. Leer = immer Vergütung. |
 
 Alle Werte sind später unter *Konfigurieren* änderbar. Änderungen an Preisen oder Daten lösen eine komplette Neuberechnung aus.
@@ -30,19 +29,18 @@ Alle Werte sind später unter *Konfigurieren* änderbar. Änderungen an Preisen 
 Pro Stunde:
 
 ```
-Eigenverbrauch = Hausverbrauch − Netzbezug                                  (mit Hausverbrauch-Sensor)
-Eigenverbrauch = PV − Einspeisung − Batterieladung + Batterieentladung    (ohne, aus dem Energie-Dashboard)
+Eigenverbrauch = Hausverbrauch − Netzbezug                                  (Hausverbrauch im Dashboard eingetragen)
+Eigenverbrauch = PV − Einspeisung − Batterieladung + Batterieentladung    (sonst)
 Ersparnis      = Eigenverbrauch × Strompreis + Einspeisung × Vergütung
 ```
 
-Mit Hausverbrauch-Sensor zählen nur Werte von der Wechselstromseite. Das ist genauer, wenn der Wechselrichter die PV-Erzeugung auf der Modulseite (DC) misst, wie viele Hybridwechselrichter. Für Stunden vor der ersten Statistik des Sensors rechnet die Integration mit der PV-Formel und meldet das unter Einstellungen → Reparaturen.
+Mit Hausverbrauch zählen nur Werte von der Wechselstromseite. Das ist genauer, wenn der Wechselrichter die PV-Erzeugung auf der Modulseite (DC) misst, wie viele Hybridwechselrichter. Den Eintrag „Hausverbrauch“ gibt es im Energie-Dashboard erst in neueren Home-Assistant-Versionen. Für Stunden vor seiner ersten Statistik rechnet die Integration mit der PV-Formel und meldet das unter Einstellungen → Reparaturen.
 
 Fehlt in der Statistik eine Stunde, schreibt Home Assistant deren Energie der nächsten vorhandenen Stunde zu. Die Integration rechnet deshalb ohne Sonderregel weiter. Eine einzelne Stunde kann dann negativ sein, die Tagessumme stimmt. Wie viele Stunden mit welcher Formel gerechnet wurden, steht im Attribut `preisquellen_stunden` (`self_house`, `self_pv`).
 
 Welcher Preis gilt:
 
-- **Ab „Eigene Preise gelten ab“**: Preis-Entität (Stundenmittel aus der Langzeitstatistik, sonst Zustandsverlauf des Recorders) → Festpreis.
-- **Davor**: Kosten aus dem Energie-Dashboard (Kosten ÷ Netzbezug der Stunde) → zuletzt bekannter Dashboard-Preis → Festpreis.
+Vor „Eigene Preise gelten ab“ gilt der Festpreis. Ab diesem Tag gilt die Preis-Entität: erst ihr Stundenmittel aus der Langzeitstatistik, sonst ihr Zustandsverlauf, sonst der Festpreis. Kosten aus dem Energie-Dashboard nutzt die Integration nicht.
 
 Ein neuer Wert der Entität gilt ab der Stunde, in der er gesetzt wird, bis zur nächsten Änderung. Änderst du eine `input_number` um 14:37 Uhr, rechnet die Integration ab 14 Uhr mit dem neuen Preis. Rückwirkende Preise lassen sich so nicht eintragen.
 

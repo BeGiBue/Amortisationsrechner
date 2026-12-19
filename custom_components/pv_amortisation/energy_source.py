@@ -34,11 +34,15 @@ class EnergyStats:
     grid_export: list[PricedFlow] = field(default_factory=list)
     battery_charge: list[str] = field(default_factory=list)
     battery_discharge: list[str] = field(default_factory=list)
+    # Eintrag "Hausverbrauch" im Energie-Dashboard (neuere HA-Versionen)
+    home: str | None = None
 
     @property
     def energy_ids(self) -> set[str]:
         ids = set(self.solar) | set(self.battery_charge) | set(self.battery_discharge)
         ids |= {f.stat_energy for f in self.grid_import + self.grid_export}
+        if self.home:
+            ids.add(self.home)
         return ids
 
     @property
@@ -95,6 +99,10 @@ async def async_get_energy_stats(hass: HomeAssistant) -> EnergyStats:
                     stats.grid_import.append(fl)
                 if fl := _flow(src.get("stat_energy_to"), src.get("stat_compensation"), generated):
                     stats.grid_export.append(fl)
+
+        elif kind == "home":
+            if src.get("stat_energy_to"):
+                stats.home = src["stat_energy_to"]
 
         elif kind == "battery":
             if src.get("stat_energy_to") or src.get("stat_energy_from"):

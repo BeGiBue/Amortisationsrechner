@@ -13,9 +13,9 @@ Entscheider jeweils Projektinhaber, Status gültig.
 | Woher kommen die Energiemengen? | Aus dem Energie-Dashboard, Vergangenheit wird mitgerechnet | Abhängig von internen HA-Schnittstellen |
 | Rechenmodell | Ersparnis = Eigenverbrauch × Strompreis + Einspeisung × Vergütung, verglichen mit den Anschaffungskosten | Wartung, Degradation, Finanzierung zurückgestellt |
 | Strompreis | Festpreis, optional Preis-Sensor; Preisänderung gilt ab Zeitpunkt der Änderung | – |
-| Eigene Preise | Preis-Sensor hat immer Vorrang, ab einem einstellbaren Datum; davor Kosten aus dem Energie-Dashboard | Ein Datum für Sensor und Festpreis |
+| Eigene Preise | Preis-Sensor hat immer Vorrang, ab einem einstellbaren Datum; davor Kosten aus dem Energie-Dashboard | **Ersetzt** am 19.12.2026: davor Festpreis |
 | Preis-Sensor-Vergangenheit | Aus der Langzeitstatistik | – |
-| Festpreis vor dem Datum | Füllt nur Lücken der Dashboard-Kosten | – |
+| Festpreis vor dem Datum | Füllt nur Lücken der Dashboard-Kosten | **Ersetzt** am 19.12.2026: keine Dashboard-Kosten mehr |
 | Fehlende Anfangsmonate | Optionales Feld „Ersparnis vor Statistikbeginn“ plus Inbetriebnahmedatum | – |
 | Sensoren | Ersparnis gesamt, Amortisation %, Restbetrag, Prognose Amortisationsdatum, Ersparnis heute/Monat/Jahr | – |
 | Batterie | Über das Energie-Dashboard mitrechnen | – |
@@ -62,9 +62,12 @@ Entscheider jeweils Projektinhaber, Status gültig, Bezug Issue #2.
 | Preise aus Entitäten ohne Statistik | Die Integration merkt sich jeden gelesenen Preis und nutzt ihn bei Neuberechnung | Beschluss „Preisänderung gilt ab Zeitpunkt der Änderung“ auch für `input_number` | Eigene Speicherdatei, wenige hundert KB pro Jahr; Preise vor dem Update sind nur so weit vorhanden wie der Recorder-Verlauf |
 | Preisänderung über `input_number` | Ein neuer Wert gilt ab der Stunde seiner Änderung bis zur nächsten Änderung, auch nach gelöschtem Recorder-Verlauf; Festpreis nur, wenn die Entität nie einen Wert hatte | Funktionale Prüfung von #3 (B1): unveränderter Preis fiel nach 10 Tagen auf den Festpreis zurück | Rückwirkende Preise nicht möglich; Wert am Ende der Stunde zählt |
 | Balkonkraftwerk | Gehört zur Amortisation, seine Kosten kommen in die Anschaffungskosten | Es ist im Energie-Dashboard als PV eingetragen und steckt im Hausverbrauch | Keine Codeänderung |
-| Rechenweg beim Inhaber | Hausverbrauch − Netzbezug | Der PV-Zähler des GoodWe misst vermutlich DC, Wandlungsverluste würden sonst als Ersparnis zählen | README erklärt den Unterschied |
-| Hausverbrauch-Sensor | Hilfetext (kWh, ohne Batterieladung, Balkonkraftwerk je nach Anschaffung); Meldung unter Reparaturen und PV-Formel für Stunden vor seiner ersten Statistik | Sonst stimmen die Werte still nicht | – |
+| Rechenweg beim Inhaber | Hausverbrauch − Netzbezug (Hausverbrauch aus dem Energie-Dashboard, siehe unten) | Der PV-Zähler des GoodWe misst vermutlich DC, Wandlungsverluste würden sonst als Ersparnis zählen | README erklärt den Unterschied |
+| Hausverbrauch-Sensor | Hilfetext (kWh, ohne Batterieladung, Balkonkraftwerk je nach Anschaffung); Meldung unter Reparaturen und PV-Formel für Stunden vor seiner ersten Statistik | Sonst stimmen die Werte still nicht | Feld und Hilfetext durch „Energie aus dem Dashboard“ ersetzt; Meldung und PV-Formel bleiben |
 | Festpreise | Mindestens 0,01 ct/kWh | Beschluss „nur positive Werte“, 0 führte zu zu niedrigen Werten | Dialog lehnt 0 ab |
+
+| Energiewerte | Alle Energiewerte aus dem Energie-Dashboard: PV (alle Anlagen inkl. Balkonkraftwerk), Batterie, Netzbezug, Einspeisung, Hausverbrauch. Feld „Hausverbrauch-Sensor“ entfällt | Im Dashboard ist alles richtig angelegt, keine doppelte Pflege | Hausverbrauch nur in neueren HA-Versionen, sonst PV-Formel |
+| Preise | Keine Preise aus dem Energie-Dashboard. „Eigene Preise gelten ab“ bleibt: davor Festpreis, danach Preis-Entität, sonst Festpreis | Ersetzt „davor Kosten aus dem Energie-Dashboard“ vom Planungsgespräch | – |
 
 ## Fortschreibung
 

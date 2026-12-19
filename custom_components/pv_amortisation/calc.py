@@ -18,16 +18,11 @@ class HourData:
     grid_export: float = 0.0
     battery_charge: float = 0.0
     battery_discharge: float = 0.0
-    # Dashboard-Kosten: Summe der Kosten und der zugehörigen Bezugsmenge
-    cost: float | None = None
-    cost_kwh: float = 0.0
-    compensation: float | None = None
-    compensation_kwh: float = 0.0
     # Eigene Preis-Sensoren (€/kWh, bereits umgerechnet)
     sensor_import_price: float | None = None
     sensor_export_price: float | None = None
-    # Hausverbrauch (kWh). None: PV-Formel verwenden (kein Hausverbrauch-Sensor
-    # oder Stunde liegt vor dessen erster Statistik).
+    # Hausverbrauch (kWh) aus dem Energie-Dashboard. None: PV-Formel verwenden
+    # (kein Hausverbrauch im Dashboard oder Stunde vor dessen erster Statistik).
     house: float | None = None
 
     def self_consumption_checked(self) -> tuple[float, str]:
@@ -75,42 +70,19 @@ class PriceState:
 def hour_prices(h: HourData, cfg: PriceSettings, st: PriceState) -> tuple[float, float]:
     """Bezugs- und Einspeisepreis (€/kWh) für eine Stunde.
 
-    Ab `own_prices_from`: Preis-Sensor -> Festpreis.
-    Davor: Dashboard-Kosten -> zuletzt bekannter Dashboard-Preis -> Festpreis.
+    Preise kommen nie aus dem Energie-Dashboard. Vor `own_prices_from` gilt der
+    Festpreis, danach die Preis-Entität und ohne bekannten Wert der Festpreis.
     """
-    if h.start >= cfg.own_prices_from:
-        if h.sensor_import_price is not None:
-            ip = h.sensor_import_price
-            st.count("import_sensor")
-        else:
-            ip = cfg.fixed_import
-            st.count("import_fixed")
-        if h.sensor_export_price is not None:
-            ep = h.sensor_export_price
-            st.count("export_sensor")
-        else:
-            ep = cfg.fixed_export
-            st.count("export_fixed")
-        return ip, ep
-
-    if h.cost is not None and h.cost_kwh > 0:
-        ip = h.cost / h.cost_kwh
-        st.last_import_price = ip
-        st.count("import_dashboard")
-    elif st.last_import_price is not None:
-        ip = st.last_import_price
-        st.count("import_dashboard_last")
+    own = h.start >= cfg.own_prices_from
+    if own and h.sensor_import_price is not None:
+        ip = h.sensor_import_price
+        st.count("import_sensor")
     else:
         ip = cfg.fixed_import
         st.count("import_fixed")
-
-    if h.compensation is not None and h.compensation_kwh > 0:
-        ep = h.compensation / h.compensation_kwh
-        st.last_export_price = ep
-        st.count("export_dashboard")
-    elif st.last_export_price is not None:
-        ep = st.last_export_price
-        st.count("export_dashboard_last")
+    if own and h.sensor_export_price is not None:
+        ep = h.sensor_export_price
+        st.count("export_sensor")
     else:
         ep = cfg.fixed_export
         st.count("export_fixed")
