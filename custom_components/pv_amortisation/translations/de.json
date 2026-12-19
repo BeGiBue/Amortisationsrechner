@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "PV Amortisation",
-        "description": "Alle Energiewerte kommen aus dem Energie-Dashboard: PV-Anlagen, Batterie, Netzbezug, Einspeisung und, falls eingetragen, Hausverbrauch. Dort muss mindestens eine PV-Anlage eingetragen sein. Preise kommen nicht aus dem Dashboard.",
+        "description": "Alle Energiewerte kommen aus dem Energie-Dashboard: PV-Anlagen, Batterie, Netzbezug, Einspeisung und, falls eingetragen, Hausverbrauch (ab Home Assistant 2026.11). Der Hausverbrauch-Zähler soll den gesamten Verbrauch im Haus in kWh zählen, ohne das Laden der Batterie. Im Dashboard muss mindestens eine PV-Anlage stehen. Preise kommen nicht aus dem Dashboard.",
         "data": {
           "investment": "Anschaffungskosten",
           "commissioning_date": "Inbetriebnahme",
@@ -24,7 +24,7 @@
           "price_import_entity": "Sensor oder input_number. Hat ab dem Datum unten Vorrang. Ein neuer Wert gilt ab der Stunde, in der du ihn setzt, bis zur nächsten Änderung. Die Integration merkt sich jeden verwendeten Preis, auch über eine Neuberechnung hinaus. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
           "price_export_entity": "Wie bei der Strompreis-Entität.",
           "price_from": "Ab diesem Tag gelten die Preis-Entitäten, davor nur die Festpreise. Leer = ab Installation der Integration. Änderung rechnet alles neu.",
-          "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Dashboard, Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung."
+          "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung."
         }
       }
     },
@@ -59,9 +59,9 @@
           "price_import_entity": "Sensor oder input_number. Hat ab dem Datum unten Vorrang. Ein neuer Wert gilt ab der Stunde, in der du ihn setzt, bis zur nächsten Änderung. Die Integration merkt sich jeden verwendeten Preis, auch über eine Neuberechnung hinaus. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
           "price_export_entity": "Wie bei der Strompreis-Entität.",
           "price_from": "Ab diesem Tag gelten die Preis-Entitäten, davor nur die Festpreise. Leer = ab Installation der Integration. Änderung rechnet alles neu.",
-          "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Dashboard, Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung."
+          "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung."
         },
-        "description": "Alle Energiewerte kommen aus dem Energie-Dashboard: PV-Anlagen, Batterie, Netzbezug, Einspeisung und, falls eingetragen, Hausverbrauch. Dort muss mindestens eine PV-Anlage eingetragen sein. Preise kommen nicht aus dem Dashboard."
+        "description": "Alle Energiewerte kommen aus dem Energie-Dashboard: PV-Anlagen, Batterie, Netzbezug, Einspeisung und, falls eingetragen, Hausverbrauch (ab Home Assistant 2026.11). Der Hausverbrauch-Zähler soll den gesamten Verbrauch im Haus in kWh zählen, ohne das Laden der Batterie. Im Dashboard muss mindestens eine PV-Anlage stehen. Preise kommen nicht aus dem Dashboard."
       }
     }
   },
@@ -98,11 +98,11 @@
   "issues": {
     "house_statistics": {
       "title": "PV Amortisation: Hausverbrauch hat erst später Statistik",
-      "description": "Der Hausverbrauch aus dem Energie-Dashboard ({name}) hat erst ab {since} Statistik. Für die Zeit davor rechnet PV Amortisation mit der PV-Formel. Das ist normal, wenn du den Zähler später angelegt hast. Du musst nichts tun und kannst diese Meldung schließen."
+      "description": "Der Hausverbrauch aus dem Energie-Dashboard ({name}) hat erst ab {since} Statistik. Für die Zeit davor rechnet PV Amortisation den Eigenverbrauch aus PV-Erzeugung, Einspeisung und Batterie. Das ist normal, wenn du den Zähler später angelegt hast. Du musst nichts tun und kannst den Hinweis mit „Ignorieren“ ausblenden."
     },
     "house_statistics_none": {
       "title": "PV Amortisation: Hausverbrauch hat noch keine Statistik",
-      "description": "Der Hausverbrauch aus dem Energie-Dashboard ({name}) hat noch keine Statistik. Bis dahin rechnet PV Amortisation mit der PV-Formel. Das ist normal, wenn du den Zähler gerade erst angelegt hast. Du musst nichts tun und kannst diese Meldung schließen."
+      "description": "Der Hausverbrauch aus dem Energie-Dashboard ({name}) hat noch keine Statistik. Bis dahin rechnet PV Amortisation den Eigenverbrauch aus PV-Erzeugung, Einspeisung und Batterie. Das ist normal, wenn du den Zähler gerade erst angelegt hast. Du musst nichts tun und kannst den Hinweis mit „Ignorieren“ ausblenden."
     }
   }
 }

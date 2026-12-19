@@ -269,6 +269,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                 return
             self._state["history_start"] = start
         if start >= end:
+            self._state["complete"] = True  # nichts Neues, Rechnung ist fertig
             return
 
         cfg = PriceSettings(

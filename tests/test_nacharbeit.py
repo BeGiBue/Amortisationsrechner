@@ -54,9 +54,10 @@ async def _base(hass, hours, skip_pv=(), house=None):
     _import(hass, "sensor.grid_cost", "EUR", None, start, hours, 0.15)
     _import(hass, "sensor.grid_comp", "EUR", None, start, hours, 0.032)
     if house is not None:
-        first_hour, skip = house
+        first_hour, skip, *rest = house
+        per_hour = rest[0] if rest else 1.1
         meta_start = start + timedelta(hours=first_hour)
-        _import(hass, "sensor.house", "kWh", "energy", meta_start, hours - first_hour, 1.1, skip)
+        _import(hass, "sensor.house", "kWh", "energy", meta_start, hours - first_hour, per_hour, skip)
     await async_wait_recording_done(hass)
     manager = await async_get_manager(hass)
     sources = [{"type": "solar", "stat_energy_from": "sensor.pv"}, LEGACY]
@@ -121,12 +122,14 @@ async def test_house_gap_is_balanced(ha, hass: HomeAssistant) -> None:
 
 async def test_house_sensor_starts_later(ha, hass: HomeAssistant) -> None:
     """Punkt 5: Vor der ersten Statistik des Hausverbrauchs gilt die PV-Formel, mit Meldung."""
-    await _base(hass, 48, house=(20, ()))
+    # Hausverbrauch 1,6 kWh/h -> Hausformel 1,1 kWh, PV-Formel 0,6 kWh je Stunde.
+    # Erste Statistik-Zeile (Stunde 20) ist nur der Startwert.
+    await _base(hass, 48, house=(20, (), 1.6))
     entry = await _entry(hass)
-    # Beide Formeln ergeben hier 0,6 kWh Eigenverbrauch je Stunde
-    assert _total(hass) == pytest.approx(48 * PER_HOUR, abs=0.01)
+    expected = 20 * (0.6 * 0.30 + 0.032) + 28 * (1.1 * 0.30 + 0.032)
+    assert _total(hass) == pytest.approx(expected, abs=0.01)
     counts = _value(hass, "savings_total").attributes["preisquellen_stunden"]
-    assert counts["self_pv"] >= 19 and counts["self_house"] >= 28
+    assert counts["self_house"] == 28
     issues = [i for (d, k), i in ir.async_get(hass).issues.items()
               if d == DOMAIN and k.startswith(f"house_statistics_{entry.entry_id}")]
     assert len(issues) == 1
@@ -309,3 +312,27 @@ async def test_restart_without_history_carries_last_price(
         await coordinator.async_recalculate()
         await hass.async_block_till_done()
     assert _total(hass) == pytest.approx(48 * (0.6 * 0.25 + 0.032), abs=0.01)
+
+
+async def test_remove_entry_deletes_storage(ha, hass: HomeAssistant, hass_storage) -> None:
+    """Beim Entfernen der Integration werden Rechenstand und Preisdatei gelöscht."""
+    await _base(hass, 24)
+    hass.states.async_set("input_number.strompreis", "25", {"unit_of_measurement": "ct/kWh"})
+    await async_wait_recording_done(hass)
+    entry = await _entry(hass, price_import_entity="input_number.strompreis")
+    keys = (f"{DOMAIN}.{entry.entry_id}", f"{DOMAIN}.{entry.entry_id}.prices")
+    await hass.async_block_till_done()
+    assert all(k in hass_storage for k in keys)
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not any(k in hass_storage for k in keys)
+
+
+async def test_ready_when_nothing_new(ha, hass: HomeAssistant) -> None:
+    """Ist schon alles gerechnet, gelten die Sensoren sofort als verfügbar."""
+    await _base(hass, 24)
+    entry = await _entry(hass)
+    coordinator = entry.runtime_data
+    coordinator._state["complete"] = False
+    await coordinator.async_refresh()
+    assert coordinator.ready
