@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import bisect
 from bisect import bisect_right
 from datetime import date, datetime, timedelta
 import hashlib
@@ -30,6 +31,7 @@ from .calc import (
     Summary,
     convert_price,
     hour_savings,
+    resolve_entity_price,
     summarize,
 )
 from .const import (
@@ -522,8 +524,9 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
 
         # Eigene Preis-Entitäten: Stundenmittel aus der Langzeitstatistik,
         # sonst Zustandsverlauf (z. B. input_number), sonst bleibt None -> Festpreis.
-        # Gefundene Preise werden gemerkt; fehlen Statistik und Verlauf später
-        # (Recorder hebt den Verlauf nur begrenzt auf), gilt der gemerkte Preis.
+        # Preis-Entitäten: Ein gesetzter Wert gilt ab der Stunde seiner Änderung
+        # bis zur nächsten Änderung, auch wenn der Recorder den Verlauf gelöscht
+        # hat. Jeder verwendete Wert wird gemerkt (siehe resolve_entity_price).
         for conf_key, attr, kind in (
             (CONF_PRICE_IMPORT_ENTITY, "sensor_import_price", "import"),
             (CONF_PRICE_EXPORT_ENTITY, "sensor_export_price", "export"),
@@ -540,19 +543,33 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                 if missing
                 else ([], [])
             )
-            for ts, h in hours.items():
-                if ts in means:
-                    value = means[ts]
-                else:
-                    value = _value_at(steps, ts + HOUR / 2)
+            current_value: float | None = None
+            current_since: float | None = None
+            if (state := self.hass.states.get(ent)) is not None:
+                try:
+                    current_value = convert_price(float(state.state), unit)
+                    current_since = state.last_changed.timestamp()
+                except (TypeError, ValueError):
+                    pass
+            memory_keys = sorted(int(k) for k in memory)
+            for ts in sorted(hours):
+                # Wert am Ende der Stunde: eine Änderung gilt ab ihrer Stunde.
+                raw_history = _value_at(steps, ts + HOUR - 1)
+                price, _source = resolve_entity_price(
+                    ts,
+                    convert_price(means[ts], unit) if ts in means else None,
+                    convert_price(raw_history, unit) if raw_history is not None else None,
+                    memory,
+                    memory_keys,
+                    current_value,
+                    current_since,
+                )
+                if price is None:
+                    continue  # nie ein Wert bekannt -> Festpreis
                 key = str(int(ts))
-                if value is not None:
-                    price = convert_price(value, unit)
-                    memory[key] = round(price, 6)
-                elif key in memory:
-                    price = memory[key]
-                else:
-                    continue
-                setattr(h, attr, price)
+                if key not in memory:
+                    bisect.insort(memory_keys, int(ts))
+                memory[key] = round(price, 6)
+                setattr(hours[ts], attr, price)
 
         return hours

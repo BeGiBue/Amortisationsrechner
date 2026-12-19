@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+import bisect
 import math
 
 
@@ -217,3 +218,36 @@ def payback_date(
     per_day = window_sum / days
     remaining = investment - running
     return today + timedelta(days=math.ceil(remaining / per_day))
+
+
+def resolve_entity_price(
+    hour_start: float,
+    stat_mean: float | None,
+    history_value: float | None,
+    memory: dict[str, float],
+    memory_keys: list[int],
+    current_value: float | None,
+    current_since: float | None,
+) -> tuple[float | None, str]:
+    """Preis einer Preis-Entität für eine Stunde (€/kWh) und seine Quelle.
+
+    Ein gesetzter Wert gilt ab der Stunde, in der er gesetzt wurde, bis zur
+    nächsten Änderung, auch wenn der Recorder den Verlauf längst gelöscht hat.
+    Reihenfolge: Langzeitstatistik, Zustandsverlauf, gemerkter Preis dieser
+    Stunde, aktueller Wert (wenn vor Stundenende gesetzt), zuletzt gemerkter
+    früherer Preis. None: kein Wert bekannt, dann gilt der Festpreis.
+    """
+    if stat_mean is not None:
+        return stat_mean, "statistic"
+    if history_value is not None:
+        return history_value, "history"
+    key = str(int(hour_start))
+    if key in memory:
+        return memory[key], "memory"
+    hour_end = hour_start + 3600
+    if current_value is not None and current_since is not None and current_since < hour_end:
+        return current_value, "current"
+    i = bisect.bisect_left(memory_keys, int(hour_start))
+    if i:
+        return memory[str(memory_keys[i - 1])], "carried"
+    return None, "none"

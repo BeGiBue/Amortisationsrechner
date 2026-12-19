@@ -44,7 +44,9 @@ Welcher Preis gilt:
 - **Ab „Eigene Preise gelten ab“**: Preis-Entität (Stundenmittel aus der Langzeitstatistik, sonst Zustandsverlauf des Recorders) → Festpreis.
 - **Davor**: Kosten aus dem Energie-Dashboard (Kosten ÷ Netzbezug der Stunde) → zuletzt bekannter Dashboard-Preis → Festpreis.
 
-Hat die Entität keine Langzeitstatistik (z. B. `input_number`), nutzt die Integration ihren Zustandsverlauf. Den hebt der Recorder normalerweise 10 Tage auf. Damit ältere Preise bei einer Neuberechnung erhalten bleiben, merkt sich die Integration jeden gelesenen Preis in `.storage/pv_amortisation.<id>.prices`. Für Stunden ohne gemerkten Preis gilt der Festpreis.
+Ein neuer Wert der Entität gilt ab der Stunde, in der er gesetzt wird, bis zur nächsten Änderung. Änderst du eine `input_number` um 14:37 Uhr, rechnet die Integration ab 14 Uhr mit dem neuen Preis. Rückwirkende Preise lassen sich so nicht eintragen.
+
+Hat die Entität keine Langzeitstatistik (z. B. `input_number`), liest die Integration ihren Zustandsverlauf. Den hebt der Recorder normalerweise nur 10 Tage auf. Deshalb merkt sich die Integration jeden verwendeten Preis in `.storage/pv_amortisation.<id>.prices` und nimmt für spätere Stunden ohne Verlauf den aktuellen Wert oder den zuletzt gemerkten. Der Festpreis gilt hier nur für Stunden, für die die Entität noch nie einen Wert hatte.
 
 **Prognose:** Restbetrag ÷ durchschnittliche Ersparnis pro Tag der letzten 365 Tage (bei jüngeren Anlagen: der bisherigen Laufzeit). Im ersten Jahr daher saisonal verzerrt.
 

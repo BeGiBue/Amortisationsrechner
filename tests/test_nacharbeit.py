@@ -180,3 +180,73 @@ async def test_fixed_price_zero_rejected(ha, hass: HomeAssistant) -> None:
         await hass.config_entries.flow.async_configure(result["flow_id"], {
             "investment": 1000, "start_savings": 0, "price_import": 0, "price_export": 8,
         })
+
+
+async def test_price_change_applies_from_its_hour(ha, hass: HomeAssistant, freezer) -> None:
+    """Freigabe 19.12.: Ein neuer Wert gilt ab der Stunde seiner Änderung (14:37 -> ab 14 Uhr)."""
+    now = dt_util.utcnow()
+    start = await _base(hass, 48)
+    attrs = {"unit_of_measurement": "ct/kWh"}
+    freezer.move_to(start - timedelta(minutes=5))
+    hass.states.async_set("input_number.strompreis", "25", attrs)
+    freezer.move_to(start + timedelta(hours=24, minutes=37))
+    hass.states.async_set("input_number.strompreis", "35", attrs)
+    freezer.move_to(now)
+    await async_wait_recording_done(hass)
+    since = (dt_util.now() - timedelta(days=10)).date().isoformat()
+    await _entry(hass, price_import_entity="input_number.strompreis", price_from=since)
+    # Stunden 1..23 zu 25 ct, ab Stunde 24 (Änderung um xx:37) zu 35 ct
+    expected = 23 * (0.6 * 0.25 + 0.032) + 25 * (0.6 * 0.35 + 0.032)
+    assert _total(hass) == pytest.approx(expected, abs=0.01)
+
+
+async def test_unchanged_price_without_history_uses_current_value(
+    ha, hass: HomeAssistant, freezer
+) -> None:
+    """Befund B1: Preis lange unverändert, Verlauf gelöscht -> aktueller Wert statt Festpreis."""
+    now = dt_util.utcnow()
+    start = await _base(hass, 48)
+    freezer.move_to(start - timedelta(days=15))
+    hass.states.async_set("input_number.strompreis", "25", {"unit_of_measurement": "ct/kWh"})
+    freezer.move_to(now)
+    await async_wait_recording_done(hass)
+
+    async def no_history(self, *args, **kwargs):
+        return [], []
+
+    since = (dt_util.now() - timedelta(days=30)).date().isoformat()
+    with patch.object(PVAmortisationCoordinator, "_async_state_steps", no_history):
+        await _entry(hass, price_import_entity="input_number.strompreis", price_from=since)
+    assert _total(hass) == pytest.approx(48 * (0.6 * 0.25 + 0.032), abs=0.01)
+
+
+async def test_restart_without_history_carries_last_price(
+    ha, hass: HomeAssistant, freezer
+) -> None:
+    """Nach Neustart (last_changed = jetzt) und ohne Verlauf gilt der zuletzt gemerkte Preis."""
+    now = dt_util.utcnow()
+    start = await _base(hass, 48)
+    freezer.move_to(start - timedelta(minutes=5))
+    hass.states.async_set("input_number.strompreis", "25", {"unit_of_measurement": "ct/kWh"})
+    freezer.move_to(now)
+    await async_wait_recording_done(hass)
+    since = (dt_util.now() - timedelta(days=10)).date().isoformat()
+    entry = await _entry(hass, price_import_entity="input_number.strompreis", price_from=since)
+    coordinator = entry.runtime_data
+    # Gedächtnis auf die ersten 10 Stunden kürzen, dann "Neustart" simulieren:
+    # gleicher Wert, aber last_changed = jetzt, Verlauf gelöscht.
+    keys = sorted(coordinator._prices["import"], key=int)
+    coordinator._prices["import"] = {k: coordinator._prices["import"][k] for k in keys[:10]}
+    old_changed = hass.states.get("input_number.strompreis").last_changed
+    hass.states.async_set(
+        "input_number.strompreis", "25", {"unit_of_measurement": "ct/kWh"}, force_update=True
+    )
+    assert hass.states.get("input_number.strompreis").last_changed > old_changed
+
+    async def no_history(self, *args, **kwargs):
+        return [], []
+
+    with patch.object(PVAmortisationCoordinator, "_async_state_steps", no_history):
+        await coordinator.async_recalculate()
+        await hass.async_block_till_done()
+    assert _total(hass) == pytest.approx(48 * (0.6 * 0.25 + 0.032), abs=0.01)

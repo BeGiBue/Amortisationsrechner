@@ -121,3 +121,17 @@ def test_house_gap_counts_import_as_negative():
     gap = H(start=0, house=0.0, grid_import=0.5)
     nxt = H(start=3600, house=2.2, grid_import=0.5)
     assert gap.self_consumption + nxt.self_consumption == pytest.approx(1.2)
+
+
+def test_resolve_entity_price_order():
+    r = calc.resolve_entity_price
+    mem = {"0": 0.20, "3600": 0.21}
+    keys = [0, 3600]
+    assert r(7200, 0.30, 0.31, mem, keys, 0.40, 0) == (0.30, "statistic")
+    assert r(7200, None, 0.31, mem, keys, 0.40, 0) == (0.31, "history")
+    assert r(3600, None, None, mem, keys, 0.40, 0) == (0.21, "memory")
+    # aktueller Wert, schon vor Stundenende gesetzt
+    assert r(7200, None, None, mem, keys, 0.40, 7200 + 2220) == (0.40, "current")
+    # aktueller Wert erst später gesetzt (z. B. nach Neustart): letzter gemerkter
+    assert r(7200, None, None, mem, keys, 0.40, 20000) == (0.21, "carried")
+    assert r(7200, None, None, {}, [], None, None) == (None, "none")
