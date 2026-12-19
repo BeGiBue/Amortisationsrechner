@@ -17,7 +17,7 @@ Voraussetzung: Im Energie-Dashboard ist mindestens eine PV-Anlage eingetragen. D
 | Anschaffungskosten | Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen. |
 | Inbetriebnahme | Statistik vor diesem Tag wird ignoriert (optional). |
 | Ersparnis vor Statistikbeginn | Ersparnis aus der Zeit, bevor HA Daten hatte, z. B. aus der Wechselrichter-App (optional). |
-| Strompreis / Einspeisevergütung (Festpreis) | In ct/kWh, mindestens 0,01. Gilt vor „Eigene Preise gelten ab“ und danach, solange die Preis-Entität noch keinen Wert hatte. |
+| Strompreis / Einspeisevergütung (Festpreis) | In ct/kWh. Strompreis mindestens 0,01, Vergütung ab 0. Gilt vor „Eigene Preise gelten ab“ und danach, solange die Preis-Entität noch keinen Wert hatte. |
 | Strompreis-Entität / Vergütungs-Entität | Eigene Preise als `sensor`, `input_number` oder `number`, z. B. Tibber (optional). Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh. Jeder gelesene Preis wird gemerkt. |
 | Eigene Preise gelten ab | Ab diesem Tag gelten die Preis-Entitäten, davor nur die Festpreise. Leer = ab Installation der Integration. |
 | Einspeisevergütung ab | Vor diesem Tag wird Einspeisung mit 0 bewertet, z. B. bis zur Anmeldung beim Netzbetreiber. Leer = immer Vergütung. |

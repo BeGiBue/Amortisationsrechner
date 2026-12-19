@@ -33,10 +33,10 @@ def _euro(step: float = 0.01) -> selector.NumberSelector:
     )
 
 
-def _price() -> selector.NumberSelector:
+def _price(minimum: float) -> selector.NumberSelector:
     return selector.NumberSelector(
         selector.NumberSelectorConfig(
-            min=0.01, max=200, step=0.01,
+            min=minimum, max=200, step=0.01,
             mode=selector.NumberSelectorMode.BOX, unit_of_measurement="ct/kWh",
         )
     )
@@ -52,8 +52,8 @@ SCHEMA = vol.Schema(
         vol.Required(CONF_INVESTMENT): _euro(1),
         vol.Optional(CONF_COMMISSIONING_DATE): _DATE,
         vol.Optional(CONF_START_SAVINGS, default=0): _euro(),
-        vol.Required(CONF_PRICE_IMPORT): _price(),
-        vol.Required(CONF_PRICE_EXPORT): _price(),
+        vol.Required(CONF_PRICE_IMPORT): _price(0.01),
+        vol.Required(CONF_PRICE_EXPORT): _price(0),  # 0: keine Vergütung
         vol.Optional(CONF_PRICE_IMPORT_ENTITY): _SENSOR,
         vol.Optional(CONF_PRICE_EXPORT_ENTITY): _SENSOR,
         vol.Optional(CONF_PRICE_FROM): _DATE,

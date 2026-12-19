@@ -20,7 +20,7 @@
           "commissioning_date": "Statistics before this day are ignored.",
           "start_savings": "Savings from before Home Assistant had data (e.g. from the inverter app).",
           "price_import": "In ct/kWh, greater than 0. Always used before the date \"Own prices apply from\", and after it for hours for which the entity never had a value.",
-          "price_export": "In ct/kWh. Same rules as the electricity price.",
+          "price_export": "In ct/kWh, 0 allowed (no feed-in tariff). Same rules as the electricity price.",
           "price_import_entity": "Sensor or input_number. Takes priority from the date below. A new value applies from the hour you set it until the next change. Every price used is remembered, also across recalculations. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh.",
           "price_export_entity": "Same as the electricity price entity.",
           "price_from": "From this day the price entities apply, before it only the fixed prices. Empty = from installing the integration. Changing it recalculates everything.",
@@ -55,7 +55,7 @@
           "commissioning_date": "Statistics before this day are ignored.",
           "start_savings": "Savings from before Home Assistant had data (e.g. from the inverter app).",
           "price_import": "In ct/kWh, greater than 0. Always used before the date \"Own prices apply from\", and after it for hours for which the entity never had a value.",
-          "price_export": "In ct/kWh. Same rules as the electricity price.",
+          "price_export": "In ct/kWh, 0 allowed (no feed-in tariff). Same rules as the electricity price.",
           "price_import_entity": "Sensor or input_number. Takes priority from the date below. A new value applies from the hour you set it until the next change. Every price used is remembered, also across recalculations. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh.",
           "price_export_entity": "Same as the electricity price entity.",
           "price_from": "From this day the price entities apply, before it only the fixed prices. Empty = from installing the integration. Changing it recalculates everything.",
@@ -97,8 +97,12 @@
   },
   "issues": {
     "house_statistics": {
-      "title": "PV Amortisation: home consumption from the energy dashboard lacks statistics for part of the period",
-      "description": "Sensor {entity} has long-term statistics only from {since} (\"-\" means none yet). For earlier hours, PV Amortisation uses the PV formula from the energy dashboard. Check that the sensor counts kWh and has state_class total or total_increasing. This message disappears once the statistics cover the whole period."
+      "title": "PV Amortisation: home consumption has statistics only from a later date",
+      "description": "Home consumption from the energy dashboard ({name}) has statistics only from {since}. For earlier hours PV Amortisation uses the PV formula. This is normal if you added the meter later. You do not need to do anything and can dismiss this message."
+    },
+    "house_statistics_none": {
+      "title": "PV Amortisation: home consumption has no statistics yet",
+      "description": "Home consumption from the energy dashboard ({name}) has no statistics yet. Until then PV Amortisation uses the PV formula. This is normal if you just added the meter. You do not need to do anything and can dismiss this message."
     }
   }
 }

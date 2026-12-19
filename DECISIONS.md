@@ -64,10 +64,16 @@ Entscheider jeweils Projektinhaber, Status gültig, Bezug Issue #2.
 | Balkonkraftwerk | Gehört zur Amortisation, seine Kosten kommen in die Anschaffungskosten | Es ist im Energie-Dashboard als PV eingetragen und steckt im Hausverbrauch | Keine Codeänderung |
 | Rechenweg beim Inhaber | Hausverbrauch − Netzbezug (Hausverbrauch aus dem Energie-Dashboard, siehe unten) | Der PV-Zähler des GoodWe misst vermutlich DC, Wandlungsverluste würden sonst als Ersparnis zählen | README erklärt den Unterschied |
 | Hausverbrauch-Sensor | Hilfetext (kWh, ohne Batterieladung, Balkonkraftwerk je nach Anschaffung); Meldung unter Reparaturen und PV-Formel für Stunden vor seiner ersten Statistik | Sonst stimmen die Werte still nicht | Feld und Hilfetext durch „Energie aus dem Dashboard“ ersetzt; Meldung und PV-Formel bleiben |
-| Festpreise | Mindestens 0,01 ct/kWh | Beschluss „nur positive Werte“, 0 führte zu zu niedrigen Werten | Dialog lehnt 0 ab |
+| Festpreise | Mindestens 0,01 ct/kWh | Beschluss „nur positive Werte“, 0 führte zu zu niedrigen Werten | **Ersetzt**: Vergütung ab 0 (siehe unten) |
 
 | Energiewerte | Alle Energiewerte aus dem Energie-Dashboard: PV (alle Anlagen inkl. Balkonkraftwerk), Batterie, Netzbezug, Einspeisung, Hausverbrauch. Feld „Hausverbrauch-Sensor“ entfällt | Im Dashboard ist alles richtig angelegt, keine doppelte Pflege | Hausverbrauch nur in neueren HA-Versionen, sonst PV-Formel |
 | Preise | Keine Preise aus dem Energie-Dashboard. „Eigene Preise gelten ab“ bleibt: davor Festpreis, danach Preis-Entität, sonst Festpreis | Ersetzt „davor Kosten aus dem Energie-Dashboard“ vom Planungsgespräch | – |
+| Hinweis unter Reparaturen | Schließbarer Hinweis „Das ist normal, du musst nichts tun“, mit Name und Datum in der Sprache des Nutzers; neu bei anderem Zähler; gelöscht beim Entfernen der Integration | Beide Prüfungen von #3: Meldung verschwand nie und klang nach Fehler | – |
+| Alte Rechenstände | Stände aus 0.4.0 oder älter werden immer einmal neu gerechnet | Fehler aus 0.4.0 sollen bei allen Nutzern verschwinden | Einmal kurz „nicht verfügbar“ |
+| Preisdatei | Absturzsicher schreiben; keine Preise aus der Langzeitstatistik und keine vor „Eigene Preise gelten ab“ merken | Technische Prüfung von #3 | Kleinere Datei |
+| Statistikbeginn Hausverbrauch | Nur bei Neuberechnung oder anderem Zähler abfragen | Technische Prüfung von #3 | Weniger Datenbankabfragen |
+| Festpreise (ersetzt Eintrag oben) | Strompreis mindestens 0,01 ct, Einspeisevergütung ab 0 ct | Ohne Vergütung muss 0 möglich sein | – |
+| Eigenentscheidungen in #3 | Bestätigt: einmalige Neuberechnung nach dem Update, Preisgedächtnis dauerhaft und je Preisart, Wert am Ende der Stunde, erste Statistik-Stunde des Hausverbrauchs mit PV-Formel | – | – |
 
 ## Fortschreibung
 

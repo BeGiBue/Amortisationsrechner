@@ -7,7 +7,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
 from .const import CONF_PRICE_EXPORT, CONF_PRICE_IMPORT, DOMAIN, LOGGER
-from .coordinator import PVAmortisationCoordinator
+from .coordinator import PVAmortisationCoordinator, async_delete_house_issues
 
 PLATFORMS = [Platform.SENSOR, Platform.BUTTON]
 
@@ -46,3 +46,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: PVAmortisationConfigEnt
 
 async def _async_reload(hass: HomeAssistant, entry: PVAmortisationConfigEntry) -> None:
     await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Beim Entfernen der Integration ihre Hinweise unter Reparaturen löschen."""
+    async_delete_house_issues(hass, entry.entry_id, keep=None)

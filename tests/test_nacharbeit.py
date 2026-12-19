@@ -127,10 +127,30 @@ async def test_house_sensor_starts_later(ha, hass: HomeAssistant) -> None:
     assert _total(hass) == pytest.approx(48 * PER_HOUR, abs=0.01)
     counts = _value(hass, "savings_total").attributes["preisquellen_stunden"]
     assert counts["self_pv"] >= 19 and counts["self_house"] >= 28
-    issue = ir.async_get(hass).async_get_issue(
-        DOMAIN, f"house_statistics_{entry.entry_id}"
-    )
-    assert issue is not None and issue.translation_key == "house_statistics"
+    issues = [i for (d, k), i in ir.async_get(hass).issues.items()
+              if d == DOMAIN and k.startswith(f"house_statistics_{entry.entry_id}")]
+    assert len(issues) == 1
+    issue = issues[0]
+    assert issue.translation_key == "house_statistics"
+    assert set(issue.translation_placeholders) == {"name", "since"}
+
+    # Statistikbeginn wird zwischengespeichert, nicht bei jedem Lauf abgefragt
+    calls = {"n": 0}
+    original = PVAmortisationCoordinator._async_first_hour
+
+    async def counting(self, ids):
+        calls["n"] += 1
+        return await original(self, ids)
+
+    with patch.object(PVAmortisationCoordinator, "_async_first_hour", counting):
+        await entry.runtime_data.async_refresh()
+        await entry.runtime_data.async_refresh()
+    assert calls["n"] == 0
+
+    # Entfernen der Integration löscht den Hinweis
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not [k for (d, k) in ir.async_get(hass).issues if d == DOMAIN]
 
 
 async def test_prices_are_remembered(ha, hass: HomeAssistant, freezer) -> None:
@@ -173,14 +193,52 @@ async def test_existing_state_recalculates_once_for_price_memory(
     assert _total(hass) == pytest.approx(48 * PER_HOUR, abs=0.01)
 
 
-async def test_fixed_price_zero_rejected(ha, hass: HomeAssistant) -> None:
-    """Punkt 6: Festpreis 0 wird im Dialog abgelehnt."""
+async def test_fixed_price_zero(ha, hass: HomeAssistant) -> None:
+    """Strompreis 0 wird abgelehnt, Einspeisevergütung 0 ist erlaubt."""
     await _base(hass, 2)
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     with pytest.raises(vol.Invalid):
         await hass.config_entries.flow.async_configure(result["flow_id"], {
             "investment": 1000, "start_savings": 0, "price_import": 0, "price_export": 8,
         })
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {
+        "investment": 1000, "start_savings": 0, "price_import": 30, "price_export": 0,
+    })
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_old_state_is_recalculated_once(ha, hass: HomeAssistant) -> None:
+    """Stand aus 0.4.0 (ohne 'complete') wird auch ohne Preis-Entität neu gerechnet."""
+    await _base(hass, 48)
+    entry = await _entry(hass)
+    coordinator = entry.runtime_data
+    # Alten, falschen Stand simulieren (z. B. Doppelzählung aus 0.4.0)
+    state = coordinator._state
+    state.pop("complete")
+    state["daily"] = {k: v * 2 for k, v in state["daily"].items()}
+    await coordinator._store.async_save(state)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _total(hass) == pytest.approx(48 * PER_HOUR, abs=0.01)
+    assert entry.runtime_data._state["complete"] is True
+
+
+async def test_price_memory_is_lean(ha, hass: HomeAssistant, freezer) -> None:
+    """Gemerkt werden nur Preise ab 'Eigene Preise gelten ab' und nicht aus der Statistik."""
+    now = dt_util.utcnow()
+    start = await _base(hass, 48)
+    freezer.move_to(start - timedelta(minutes=5))
+    hass.states.async_set("input_number.strompreis", "25", {"unit_of_measurement": "ct/kWh"})
+    freezer.move_to(now)
+    await async_wait_recording_done(hass)
+    own_from = (start + timedelta(hours=24)).astimezone(dt_util.get_default_time_zone())
+    entry = await _entry(hass, price_import_entity="input_number.strompreis",
+                         price_from=own_from.date().isoformat())
+    memory = entry.runtime_data._prices["import"]
+    own_from_ts = dt_util.start_of_local_day(own_from.date()).timestamp()
+    assert memory and all(int(k) >= own_from_ts for k in memory)
 
 
 async def test_price_change_applies_from_its_hour(ha, hass: HomeAssistant, freezer) -> None:

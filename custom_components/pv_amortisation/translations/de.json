@@ -20,7 +20,7 @@
           "commissioning_date": "Statistik vor diesem Tag wird ignoriert.",
           "start_savings": "Ersparnis aus der Zeit, bevor Home Assistant Daten hatte (z. B. aus der Wechselrichter-App).",
           "price_import": "In ct/kWh, größer als 0. Gilt vor dem Datum „Eigene Preise gelten ab“ immer und danach für Stunden, für die die Entität noch nie einen Wert hatte.",
-          "price_export": "In ct/kWh. Regeln wie beim Strompreis.",
+          "price_export": "In ct/kWh, 0 erlaubt (keine Vergütung). Regeln wie beim Strompreis.",
           "price_import_entity": "Sensor oder input_number. Hat ab dem Datum unten Vorrang. Ein neuer Wert gilt ab der Stunde, in der du ihn setzt, bis zur nächsten Änderung. Die Integration merkt sich jeden verwendeten Preis, auch über eine Neuberechnung hinaus. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
           "price_export_entity": "Wie bei der Strompreis-Entität.",
           "price_from": "Ab diesem Tag gelten die Preis-Entitäten, davor nur die Festpreise. Leer = ab Installation der Integration. Änderung rechnet alles neu.",
@@ -55,7 +55,7 @@
           "commissioning_date": "Statistik vor diesem Tag wird ignoriert.",
           "start_savings": "Ersparnis aus der Zeit, bevor Home Assistant Daten hatte (z. B. aus der Wechselrichter-App).",
           "price_import": "In ct/kWh, größer als 0. Gilt vor dem Datum „Eigene Preise gelten ab“ immer und danach für Stunden, für die die Entität noch nie einen Wert hatte.",
-          "price_export": "In ct/kWh. Regeln wie beim Strompreis.",
+          "price_export": "In ct/kWh, 0 erlaubt (keine Vergütung). Regeln wie beim Strompreis.",
           "price_import_entity": "Sensor oder input_number. Hat ab dem Datum unten Vorrang. Ein neuer Wert gilt ab der Stunde, in der du ihn setzt, bis zur nächsten Änderung. Die Integration merkt sich jeden verwendeten Preis, auch über eine Neuberechnung hinaus. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
           "price_export_entity": "Wie bei der Strompreis-Entität.",
           "price_from": "Ab diesem Tag gelten die Preis-Entitäten, davor nur die Festpreise. Leer = ab Installation der Integration. Änderung rechnet alles neu.",
@@ -97,8 +97,12 @@
   },
   "issues": {
     "house_statistics": {
-      "title": "PV Amortisation: Hausverbrauch aus dem Energie-Dashboard hat nicht für den ganzen Zeitraum Statistik",
-      "description": "Der Sensor {entity} hat erst ab {since} eine Langzeitstatistik (\"-\" bedeutet: noch gar keine). Für die Stunden davor rechnet PV Amortisation den Eigenverbrauch mit der PV-Formel aus dem Energie-Dashboard (PV − Einspeisung − Batterieladung + Batterieentladung). Prüfe, ob der Sensor in kWh zählt und state_class total oder total_increasing hat. Die Meldung verschwindet, sobald die Statistik den ganzen Zeitraum abdeckt."
+      "title": "PV Amortisation: Hausverbrauch hat erst später Statistik",
+      "description": "Der Hausverbrauch aus dem Energie-Dashboard ({name}) hat erst ab {since} Statistik. Für die Zeit davor rechnet PV Amortisation mit der PV-Formel. Das ist normal, wenn du den Zähler später angelegt hast. Du musst nichts tun und kannst diese Meldung schließen."
+    },
+    "house_statistics_none": {
+      "title": "PV Amortisation: Hausverbrauch hat noch keine Statistik",
+      "description": "Der Hausverbrauch aus dem Energie-Dashboard ({name}) hat noch keine Statistik. Bis dahin rechnet PV Amortisation mit der PV-Formel. Das ist normal, wenn du den Zähler gerade erst angelegt hast. Du musst nichts tun und kannst diese Meldung schließen."
     }
   }
 }
