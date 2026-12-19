@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import bisect
 from bisect import bisect_right
 from datetime import date, datetime, timedelta
 import hashlib
@@ -18,8 +19,10 @@ from homeassistant.components.recorder.statistics import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, UnitOfEnergy
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import slugify
 from homeassistant.util import dt as dt_util
 
 from .calc import (
@@ -29,6 +32,7 @@ from .calc import (
     Summary,
     convert_price,
     hour_savings,
+    resolve_entity_price,
     summarize,
 )
 from .const import (
@@ -39,7 +43,6 @@ from .const import (
     CONF_PRICE_EXPORT_ENTITY,
     CONF_PRICE_FROM,
     CONF_FEED_IN_FROM,
-    CONF_HOUSE_ENTITY,
     CONF_PRICE_IMPORT,
     CONF_PRICE_IMPORT_ENTITY,
     CONF_START_SAVINGS,
@@ -65,6 +68,14 @@ def _local_midnight_ts(value: str | None) -> float | None:
     if not value:
         return None
     return dt_util.start_of_local_day(date.fromisoformat(value)).timestamp()
+
+
+def async_delete_house_issues(hass: HomeAssistant, entry_id: str, keep: str | None) -> None:
+    """Löscht die Hinweise zum Hausverbrauch eines Eintrags, außer `keep`."""
+    prefix = f"house_statistics_{entry_id}"
+    for domain, issue_id in list(ir.async_get(hass).issues):
+        if domain == DOMAIN and issue_id.startswith(prefix) and issue_id != keep:
+            ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
 def _floor_hour(ts: float) -> float:
@@ -94,8 +105,15 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
+        # Gemerkte Preise der Preis-Entitäten (€/kWh je Stundenbeginn). Eigene
+        # Datei, damit "Neu berechnen" sie nicht löscht.
+        self._price_store: Store[dict[str, Any]] = Store(
+            hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.prices", atomic_writes=True
+        )
+        self._prices_dirty = False
         self._lock = asyncio.Lock()
         self._state: dict[str, Any] | None = None
+        self._prices: dict[str, dict[str, float]] = {"import": {}, "export": {}}
 
     # ------------------------------------------------------------------ Konfig
 
@@ -119,17 +137,43 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
     @property
     def ready(self) -> bool:
         """True, sobald die Historie einmal komplett berechnet wurde."""
-        return bool(self._state and self._state.get("processed_until") is not None)
+        if not self._state:
+            return False
+        if "complete" in self._state:
+            return bool(self._state["complete"])
+        return self._state.get("processed_until") is not None  # Stand vor 0.5
 
     async def async_initialize(self) -> None:
         """Gespeicherten Stand laden, ohne zu rechnen (schneller Setup)."""
         async with self._lock:
             await self._async_load()
             assert self._state is not None
+            stored_prices = await self._price_store.async_load()
+            if stored_prices is not None:
+                self._prices = stored_prices
+            uses_entities = bool(
+                self.conf.get(CONF_PRICE_IMPORT_ENTITY)
+                or self.conf.get(CONF_PRICE_EXPORT_ENTITY)
+            )
             if self._state["signature"] != self._signature():
                 LOGGER.info("Preis-/Datumsoptionen geändert, rechne komplett neu")
                 self._reset()
                 await self._store.async_save(self._state)
+            elif "complete" not in self._state:
+                # Stand aus 0.4.0 oder älter: einmal neu rechnen, damit Werte aus
+                # dem alten Lückenschutz oder einer Doppelzählung verschwinden.
+                LOGGER.info("Rechenstand einer älteren Version, rechne einmal komplett neu")
+                self._reset()
+                await self._store.async_save(self._state)
+            elif stored_prices is None and uses_entities and self.ready:
+                # Erster Start mit Preisgedächtnis: einmal neu rechnen, damit die
+                # Preise aus dem noch vorhandenen Zustandsverlauf gemerkt werden.
+                LOGGER.info("Preisgedächtnis neu angelegt, rechne einmal komplett neu")
+                self._reset()
+                await self._store.async_save(self._state)
+            if stored_prices is None:
+                await self._price_store.async_save(self._prices)
+                self._prices_dirty = False
         self.async_set_updated_data(self._summary())
 
     @property
@@ -142,6 +186,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             if self._state
             else None,
             "preisquellen_stunden": st.get("source_counts", {}),
+            "gemerkte_preise_stunden": {k: len(v) for k, v in self._prices.items()},
             "berechnung_laeuft": not self.ready,
         }
 
@@ -152,6 +197,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             "installed_at": installed_at or dt_util.utcnow().timestamp(),
             "signature": self._signature(),
             "processed_until": None,
+            "complete": False,
             "daily": {},
             "last_import_price": None,
             "last_export_price": None,
@@ -221,7 +267,9 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             if start is None:
                 LOGGER.debug("Noch keine PV-Statistik vorhanden")
                 return
+            self._state["history_start"] = start
         if start >= end:
+            self._state["complete"] = True  # nichts Neues, Rechnung ist fertig
             return
 
         cfg = PriceSettings(
@@ -231,53 +279,132 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             own_prices_from=self.own_prices_from,
             feed_in_from=_local_midnight_ts(self.conf.get(CONF_FEED_IN_FROM)),
         )
-        pstate = PriceState(
-            self._state["last_import_price"],
-            self._state["last_export_price"],
-            dict(self._state["source_counts"]),
-        )
         price_units = await self._async_price_units()
+        house_first = await self._async_house_first(stats, start)
         LOGGER.info(
             "Berechne Ersparnis von %s bis %s",
             dt_util.utc_from_timestamp(start), dt_util.utc_from_timestamp(end),
         )
-        daily: dict[str, float] = self._state["daily"]
-        processed_until = start
 
         cursor = start
         while cursor < end:
             chunk_end = min(cursor + CHUNK_DAYS * 86400, end)
-            hours = await self._async_fetch_hours(stats, cursor, chunk_end, price_units)
+            hours = await self._async_fetch_hours(
+                stats, cursor, chunk_end, price_units, house_first
+            )
+            # Auf Kopien rechnen und erst nach dem Block übernehmen und sichern.
+            # Scheitert ein späterer Block, setzt der nächste Versuch genau hier
+            # fort, ohne schon gerechnete Tage doppelt zu zählen.
+            daily = dict(self._state["daily"])
+            pstate = PriceState(
+                self._state["last_import_price"],
+                self._state["last_export_price"],
+                dict(self._state["source_counts"]),
+            )
+            processed_until = self._state["processed_until"]
             for ts in sorted(hours):
                 saving = hour_savings(hours[ts], cfg, pstate)
                 key = dt_util.as_local(dt_util.utc_from_timestamp(ts)).date().isoformat()
                 daily[key] = daily.get(key, 0.0) + saving
+                # Nur bis zur letzten Stunde mit Daten fortschreiben: fehlt eine
+                # Stunde noch (Recorder hängt hinterher), kommt sie beim nächsten Lauf.
                 processed_until = ts + HOUR
+            if hours:
+                self._state.update(
+                    daily=daily,
+                    processed_until=processed_until,
+                    last_import_price=pstate.last_import_price,
+                    last_export_price=pstate.last_export_price,
+                    source_counts=pstate.source_counts,
+                )
+                await self._store.async_save(self._state)
+                if self._prices_dirty:
+                    await self._price_store.async_save(self._prices)
+                    self._prices_dirty = False
             cursor = chunk_end
 
-        # Nur bis zur letzten Stunde mit Daten fortschreiben: fehlt eine Stunde
-        # noch (Recorder hängt hinterher), wird sie beim nächsten Lauf geholt.
-        self._state["processed_until"] = processed_until
-        self._state["last_import_price"] = pstate.last_import_price
-        self._state["last_export_price"] = pstate.last_export_price
-        self._state["source_counts"] = pstate.source_counts
+        if self._state["processed_until"] is None:
+            self._state["processed_until"] = start
+        self._state["complete"] = True
+
+    async def _async_house_first(
+        self, stats: EnergyStats, history_start: float
+    ) -> float | None:
+        """Erste Stunde mit Statistik des Hausverbrauchs aus dem Energie-Dashboard.
+
+        Wird zwischengespeichert und nur nach einer Neuberechnung oder einem
+        anderen Zähler erneut abgefragt. Beginnt die Statistik später als die
+        Rechnung, gilt davor die PV-Formel und es erscheint ein Hinweis.
+        """
+        assert self._state is not None
+        entity = stats.home
+        if not entity:
+            self._delete_house_issues(keep=None)
+            return None
+        if self._state.get("house_entity") == entity and self._state.get("house_first"):
+            first = self._state["house_first"]
+        else:
+            first = await self._async_first_hour({entity})
+            if first is not None:  # erst merken, wenn es Statistik gibt
+                self._state["house_entity"] = entity
+                self._state["house_first"] = first
+
+        begin = self._state.get("history_start") or history_start
+        issue_id = f"house_statistics_{self.config_entry.entry_id}_{slugify(entity)}"
+        if first is None or first > begin:
+            self._delete_house_issues(keep=issue_id)
+            state = self.hass.states.get(entity)
+            name = state.name if state is not None else entity
+            placeholders = {"name": name}
+            if first is not None:
+                fmt = "%d.%m.%Y %H:%M" if self.hass.config.language == "de" else "%Y-%m-%d %H:%M"
+                placeholders["since"] = dt_util.as_local(
+                    dt_util.utc_from_timestamp(first)
+                ).strftime(fmt)
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                issue_id,
+                is_fixable=False,
+                is_persistent=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="house_statistics" if first is not None else "house_statistics_none",
+                translation_placeholders=placeholders,
+            )
+        else:
+            self._delete_house_issues(keep=None)
+        return first
+
+    def _delete_house_issues(self, keep: str | None) -> None:
+        """Hinweise dieses Eintrags zum Hausverbrauch löschen (außer `keep`)."""
+        async_delete_house_issues(self.hass, self.config_entry.entry_id, keep)
+
+    async def _async_first_hour(self, statistic_ids: set[str]) -> float | None:
+        """Beginn der ersten Stunde mit Statistik (erst Monate, dann Stunden)."""
+        instance = get_instance(self.hass)
+        months = await instance.async_add_executor_job(
+            statistics_during_period,
+            self.hass, datetime(2000, 1, 1, tzinfo=dt_util.UTC), None,
+            statistic_ids, "month", None, {"change"},
+        )
+        month_starts = [_ts(r["start"]) for rs in months.values() for r in rs]
+        if not month_starts:
+            return None
+        month_start = min(month_starts)
+        hours = await instance.async_add_executor_job(
+            statistics_during_period,
+            self.hass, dt_util.utc_from_timestamp(month_start),
+            dt_util.utc_from_timestamp(month_start + 32 * 86400),
+            statistic_ids, "hour", None, {"change"},
+        )
+        hour_starts = [_ts(r["start"]) for rs in hours.values() for r in rs]
+        return min(hour_starts) if hour_starts else month_start
 
     async def _async_history_start(self, stats: EnergyStats) -> float | None:
         """Erste Stunde mit PV-Daten (frühestens Inbetriebnahme)."""
-        rows = await get_instance(self.hass).async_add_executor_job(
-            statistics_during_period,
-            self.hass,
-            datetime(2000, 1, 1, tzinfo=dt_util.UTC),
-            None,
-            set(stats.solar),
-            "month",
-            None,
-            {"change"},
-        )
-        starts = [_ts(r["start"]) for rs in rows.values() for r in rs]
-        if not starts:
+        first = await self._async_first_hour(set(stats.solar))
+        if first is None:
             return None
-        first = min(starts)
         commissioning = _local_midnight_ts(self.conf.get(CONF_COMMISSIONING_DATE))
         if commissioning is not None:
             first = max(first, _floor_hour(commissioning))
@@ -344,29 +471,24 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         start_ts: float,
         end_ts: float,
         price_units: dict[str, str | None],
+        house_first: float | None = None,
     ) -> dict[float, HourData]:
         """Holt alle Stundenwerte im Bereich und fasst sie je Stunde zusammen."""
         instance = get_instance(self.hass)
         start = dt_util.utc_from_timestamp(start_ts)
         end = dt_util.utc_from_timestamp(end_ts)
 
-        house_entity = self.conf.get(CONF_HOUSE_ENTITY)
+        house_entity = stats.home
         energy = await instance.async_add_executor_job(
             statistics_during_period,
             self.hass,
             start,
             end,
-            stats.energy_ids | ({house_entity} if house_entity else set()),
+            stats.energy_ids,
             "hour",
             {"energy": UnitOfEnergy.KILO_WATT_HOUR},
             {"change"},
         )
-        money = {}
-        if stats.money_ids:
-            money = await instance.async_add_executor_job(
-                statistics_during_period,
-                self.hass, start, end, stats.money_ids, "hour", None, {"change"},
-            )
         price_ids = {e for e in price_units if e}
         prices = {}
         if price_ids:
@@ -391,9 +513,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
 
         for sid in stats.solar:
             for ts, v in series(energy, sid).items():
-                h = hour(ts)
-                h.pv += v
-                h.has_pv = True
+                hour(ts).pv += v
         for sid in stats.battery_charge:
             for ts, v in series(energy, sid).items():
                 hour(ts).battery_charge += v
@@ -403,43 +523,41 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
 
         for flow in stats.grid_import:
             kwh = series(energy, flow.stat_energy)
-            cost = series(money, flow.stat_money)
             for ts, v in kwh.items():
                 h = hour(ts)
                 h.grid_import += v
-                h.has_import = True
-                if ts in cost:
-                    h.cost = (h.cost or 0.0) + cost[ts]
-                    h.cost_kwh += v
         for flow in stats.grid_export:
             kwh = series(energy, flow.stat_energy)
-            comp = series(money, flow.stat_money)
             for ts, v in kwh.items():
                 h = hour(ts)
                 h.grid_export += v
-                if ts in comp:
-                    h.compensation = (h.compensation or 0.0) + comp[ts]
-                    h.compensation_kwh += v
 
-        if house_entity:
+        if house_entity and house_first is not None:
             house = series(energy, house_entity)
+            for ts in house:
+                hour(ts)
+            # Nach der ersten Statistik-Stunde des Zählers: Hausverbrauch −
+            # Netzbezug. Die erste Stunde enthält bei HA nur den Verbrauch ab
+            # dem Anlegen des Zählers (Teilstunde). Sie läuft deshalb wie alles
+            # davor über die PV-Formel (house = None). Fehlende Stunden zählen
+            # 0, HA rechnet ihre Energie der nächsten Stunde zu.
             for ts, h in hours.items():
-                h.house_mode = True
-                h.house = house.get(ts)
-            for ts, v in house.items():  # Stunden nur mit Hausverbrauch
-                h = hour(ts)
-                h.house_mode = True
-                h.house = v
+                if ts > house_first:
+                    h.house = house.get(ts, 0.0)
 
         # Eigene Preis-Entitäten: Stundenmittel aus der Langzeitstatistik,
         # sonst Zustandsverlauf (z. B. input_number), sonst bleibt None -> Festpreis.
-        for conf_key, attr in (
-            (CONF_PRICE_IMPORT_ENTITY, "sensor_import_price"),
-            (CONF_PRICE_EXPORT_ENTITY, "sensor_export_price"),
+        # Preis-Entitäten: Ein gesetzter Wert gilt ab der Stunde seiner Änderung
+        # bis zur nächsten Änderung, auch wenn der Recorder den Verlauf gelöscht
+        # hat. Jeder verwendete Wert wird gemerkt (siehe resolve_entity_price).
+        for conf_key, attr, kind in (
+            (CONF_PRICE_IMPORT_ENTITY, "sensor_import_price", "import"),
+            (CONF_PRICE_EXPORT_ENTITY, "sensor_export_price", "export"),
         ):
             ent = self.conf.get(conf_key)
             if not ent:
                 continue
+            memory = self._prices.setdefault(kind, {})
             unit = price_units.get(ent)
             means = series(prices, ent, "mean")
             missing = [ts for ts in hours if ts not in means]
@@ -448,12 +566,39 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                 if missing
                 else ([], [])
             )
-            for ts, h in hours.items():
-                if ts in means:
-                    value = means[ts]
-                else:
-                    value = _value_at(steps, ts + HOUR / 2)
-                if value is not None:
-                    setattr(h, attr, convert_price(value, unit))
+            current_value: float | None = None
+            current_since: float | None = None
+            if (state := self.hass.states.get(ent)) is not None:
+                try:
+                    current_value = convert_price(float(state.state), unit)
+                    current_since = state.last_changed.timestamp()
+                except (TypeError, ValueError):
+                    pass
+            memory_keys = sorted(int(k) for k in memory)
+            own_from = self.own_prices_from
+            for ts in sorted(hours):
+                if ts < own_from:
+                    continue  # vor "Eigene Preise gelten ab" gilt nur der Festpreis
+                # Wert am Ende der Stunde: eine Änderung gilt ab ihrer Stunde.
+                raw_history = _value_at(steps, ts + HOUR - 1)
+                price, source = resolve_entity_price(
+                    ts,
+                    convert_price(means[ts], unit) if ts in means else None,
+                    convert_price(raw_history, unit) if raw_history is not None else None,
+                    memory,
+                    memory_keys,
+                    current_value,
+                    current_since,
+                )
+                if price is None:
+                    continue  # nie ein Wert bekannt -> Festpreis
+                setattr(hours[ts], attr, price)
+                if source in ("statistic", "memory"):
+                    continue  # Langzeitstatistik bleibt in HA, Gedächtnis hat ihn schon
+                key = str(int(ts))
+                if key not in memory:
+                    bisect.insort(memory_keys, int(ts))
+                memory[key] = round(price, 6)
+                self._prices_dirty = True
 
         return hours

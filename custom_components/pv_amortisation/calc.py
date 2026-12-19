@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+import bisect
 import math
 
 
@@ -17,39 +18,26 @@ class HourData:
     grid_export: float = 0.0
     battery_charge: float = 0.0
     battery_discharge: float = 0.0
-    # Dashboard-Kosten: Summe der Kosten und der zugehörigen Bezugsmenge
-    cost: float | None = None
-    cost_kwh: float = 0.0
-    compensation: float | None = None
-    compensation_kwh: float = 0.0
     # Eigene Preis-Sensoren (€/kWh, bereits umgerechnet)
     sensor_import_price: float | None = None
     sensor_export_price: float | None = None
-    # Welche Zähler für diese Stunde eine Statistik-Zeile haben
-    has_pv: bool = False
-    has_import: bool = False
-    # Hausverbrauch (kWh); None = Modus "PV-Formel" bzw. Zeile fehlt
+    # Hausverbrauch (kWh) aus dem Energie-Dashboard. None: PV-Formel verwenden
+    # (kein Hausverbrauch im Dashboard oder Stunde vor dessen erster Statistik).
     house: float | None = None
-    house_mode: bool = False
 
     def self_consumption_checked(self) -> tuple[float, str]:
         """Selbst genutzter Strom (kWh) und wie er ermittelt wurde.
 
-        Netzgeladener Batteriestrom hebt sich in beiden Formeln über die
-        Stunden auf; deshalb wird bei vollständigen Daten bewusst nicht auf 0
-        begrenzt. Fehlt eine Zeile, wird vorsichtig gerechnet.
+        Bewusst ohne Begrenzung auf 0 und ohne Sonderbehandlung fehlender
+        Stunden: Home Assistant rechnet die Energie einer fehlenden Stunde der
+        nächsten vorhandenen Stunde zu, netzgeladener Batteriestrom hebt sich
+        über Laden und Entladen auf. Über mehrere Stunden stimmt die Summe.
         """
-        if self.house_mode:
-            if self.house is None or not self.has_import:
-                return 0.0, "self_missing_rows"  # unbekannt -> nur Einspeisung werten
+        if self.house is not None:
             return self.house - self.grid_import, "self_house"
         value = (
             self.pv - self.grid_export - self.battery_charge + self.battery_discharge
         )
-        if not self.has_pv:
-            # Kein PV-Wert (z. B. Wechselrichter nachts offline): PV = 0 annehmen,
-            # aber nie negativ werden lassen.
-            return max(0.0, value), "self_pv_missing"
         return value, "self_pv"
 
     @property
@@ -82,42 +70,19 @@ class PriceState:
 def hour_prices(h: HourData, cfg: PriceSettings, st: PriceState) -> tuple[float, float]:
     """Bezugs- und Einspeisepreis (€/kWh) für eine Stunde.
 
-    Ab `own_prices_from`: Preis-Sensor -> Festpreis.
-    Davor: Dashboard-Kosten -> zuletzt bekannter Dashboard-Preis -> Festpreis.
+    Preise kommen nie aus dem Energie-Dashboard. Vor `own_prices_from` gilt der
+    Festpreis, danach die Preis-Entität und ohne bekannten Wert der Festpreis.
     """
-    if h.start >= cfg.own_prices_from:
-        if h.sensor_import_price is not None:
-            ip = h.sensor_import_price
-            st.count("import_sensor")
-        else:
-            ip = cfg.fixed_import
-            st.count("import_fixed")
-        if h.sensor_export_price is not None:
-            ep = h.sensor_export_price
-            st.count("export_sensor")
-        else:
-            ep = cfg.fixed_export
-            st.count("export_fixed")
-        return ip, ep
-
-    if h.cost is not None and h.cost_kwh > 0:
-        ip = h.cost / h.cost_kwh
-        st.last_import_price = ip
-        st.count("import_dashboard")
-    elif st.last_import_price is not None:
-        ip = st.last_import_price
-        st.count("import_dashboard_last")
+    own = h.start >= cfg.own_prices_from
+    if own and h.sensor_import_price is not None:
+        ip = h.sensor_import_price
+        st.count("import_sensor")
     else:
         ip = cfg.fixed_import
         st.count("import_fixed")
-
-    if h.compensation is not None and h.compensation_kwh > 0:
-        ep = h.compensation / h.compensation_kwh
-        st.last_export_price = ep
-        st.count("export_dashboard")
-    elif st.last_export_price is not None:
-        ep = st.last_export_price
-        st.count("export_dashboard_last")
+    if own and h.sensor_export_price is not None:
+        ep = h.sensor_export_price
+        st.count("export_sensor")
     else:
         ep = cfg.fixed_export
         st.count("export_fixed")
@@ -225,3 +190,36 @@ def payback_date(
     per_day = window_sum / days
     remaining = investment - running
     return today + timedelta(days=math.ceil(remaining / per_day))
+
+
+def resolve_entity_price(
+    hour_start: float,
+    stat_mean: float | None,
+    history_value: float | None,
+    memory: dict[str, float],
+    memory_keys: list[int],
+    current_value: float | None,
+    current_since: float | None,
+) -> tuple[float | None, str]:
+    """Preis einer Preis-Entität für eine Stunde (€/kWh) und seine Quelle.
+
+    Ein gesetzter Wert gilt ab der Stunde, in der er gesetzt wurde, bis zur
+    nächsten Änderung, auch wenn der Recorder den Verlauf längst gelöscht hat.
+    Reihenfolge: Langzeitstatistik, Zustandsverlauf, gemerkter Preis dieser
+    Stunde, aktueller Wert (wenn vor Stundenende gesetzt), zuletzt gemerkter
+    früherer Preis. None: kein Wert bekannt, dann gilt der Festpreis.
+    """
+    if stat_mean is not None:
+        return stat_mean, "statistic"
+    if history_value is not None:
+        return history_value, "history"
+    key = str(int(hour_start))
+    if key in memory:
+        return memory[key], "memory"
+    hour_end = hour_start + 3600
+    if current_value is not None and current_since is not None and current_since < hour_end:
+        return current_value, "current"
+    i = bisect.bisect_left(memory_keys, int(hour_start))
+    if i:
+        return memory[str(memory_keys[i - 1])], "carried"
+    return None, "none"

@@ -13,15 +13,15 @@ Entscheider jeweils Projektinhaber, Status gültig.
 | Woher kommen die Energiemengen? | Aus dem Energie-Dashboard, Vergangenheit wird mitgerechnet | Abhängig von internen HA-Schnittstellen |
 | Rechenmodell | Ersparnis = Eigenverbrauch × Strompreis + Einspeisung × Vergütung, verglichen mit den Anschaffungskosten | Wartung, Degradation, Finanzierung zurückgestellt |
 | Strompreis | Festpreis, optional Preis-Sensor; Preisänderung gilt ab Zeitpunkt der Änderung | – |
-| Eigene Preise | Preis-Sensor hat immer Vorrang, ab einem einstellbaren Datum; davor Kosten aus dem Energie-Dashboard | Ein Datum für Sensor und Festpreis |
+| Eigene Preise | Preis-Sensor hat immer Vorrang, ab einem einstellbaren Datum; davor Kosten aus dem Energie-Dashboard | **Ersetzt** am 19.12.2026: davor Festpreis |
 | Preis-Sensor-Vergangenheit | Aus der Langzeitstatistik | – |
-| Festpreis vor dem Datum | Füllt nur Lücken der Dashboard-Kosten | – |
+| Festpreis vor dem Datum | Füllt nur Lücken der Dashboard-Kosten | **Ersetzt** am 19.12.2026: keine Dashboard-Kosten mehr |
 | Fehlende Anfangsmonate | Optionales Feld „Ersparnis vor Statistikbeginn“ plus Inbetriebnahmedatum | – |
 | Sensoren | Ersparnis gesamt, Amortisation %, Restbetrag, Prognose Amortisationsdatum, Ersparnis heute/Monat/Jahr | – |
 | Batterie | Über das Energie-Dashboard mitrechnen | – |
 | Aktualisierung | Einmal komplett, dann stündlich nur neue Stunden; Button „Neu berechnen“ | – |
 | Erweiterungen der Anlage | Eine Instanz, Anschaffungskosten erhöhen | – |
-| Preis-Eingabe | In ct/kWh, nur positive Werte | – |
+| Preis-Eingabe | In ct/kWh, nur positive Werte | **Ersetzt** am 19.12.2026: Strompreis ab 0,01 ct, Vergütung ab 0 |
 | Preis-Entitäten | Auch `input_number` muss auswählbar sein | – |
 
 ## Arbeitsweise vom 19.12.2026
@@ -46,10 +46,35 @@ Entscheider Projektinhaber, Status gültig.
 | 0.2.0 | Einrichtung blockiert | Berechnung der Historie im Hintergrund, Sensoren bis dahin „nicht verfügbar“ | Behebt „Invalid flow specified“ |
 | 0.2.0 | Alte Einträge mit €/kWh | Automatische Umrechnung × 100 (Konfig-Version 2) | Betraf keinen echten Eintrag |
 | 0.2.0 | Preis-Entität ohne Einheit | Werte ab 1 gelten als ct/kWh, kleinere als €/kWh | Annahme |
-| 0.2.0 | Preis aus Zustandsverlauf | Wert zur Stundenmitte; Verlauf reicht so weit wie der Recorder (Standard 10 Tage), davor Festpreis | – |
+| 0.2.0 | Preis aus Zustandsverlauf | Wert zur Stundenmitte; Verlauf reicht so weit wie der Recorder (Standard 10 Tage), davor Festpreis | **Ersetzt** durch #2: Wert am Ende der Stunde, Preisgedächtnis |
 | 0.3.0 | Einspeisevergütung erst ab Datum | Feld „Einspeisevergütung ab“, davor 0 ct unabhängig von allen Preisquellen | – |
-| 0.4.0 | Eigenverbrauch mit Hausverbrauch | Optionaler Sensor: Eigenverbrauch = Hausverbrauch − Netzbezug | Neues Berechnungsverfahren |
-| 0.4.0 | Fehlende Zählerwerte | Fehlt PV: PV = 0, nie negativ. Fehlt Haus- oder Netzwert: nur Einspeisung | Neues Berechnungsverfahren |
+| 0.4.0 | Eigenverbrauch mit Hausverbrauch | Optionaler Sensor: Eigenverbrauch = Hausverbrauch − Netzbezug | **Ersetzt** durch #2: Hausverbrauch aus dem Energie-Dashboard |
+| 0.4.0 | Fehlende Zählerwerte | Fehlt PV: PV = 0, nie negativ. Fehlt Haus- oder Netzwert: nur Einspeisung | **Aufgehoben** am 19.12.2026, ersetzt durch #2 |
+
+## Einträge ab 19.12.2026 (nach den Prüfungen von 0.4.0)
+
+Entscheider jeweils Projektinhaber, Status gültig, Bezug Issue #2.
+
+| Fragestellung | Entscheidung | Begründung | Auswirkung |
+|---|---|---|---|
+| Doppelzählung nach Fehler | Beheben: jeder fertige Monatsblock wird gespeichert, der nächste Versuch setzt dort fort | Technische Prüfung: 337 € statt 211 € im Test | Danach keine stillen Überhöhungen |
+| Fehlende Zählerwerte | Lückenschutz entfernen, normal rechnen | HA schlägt die Energie einer fehlenden Stunde der nächsten zu; der Schutz zählte zu viel | Einzelne Stunden können negativ sein, Summen stimmen |
+| Preise aus Entitäten ohne Statistik | Die Integration merkt sich jeden gelesenen Preis und nutzt ihn bei Neuberechnung | Beschluss „Preisänderung gilt ab Zeitpunkt der Änderung“ auch für `input_number` | Eigene Speicherdatei, wenige hundert KB pro Jahr; Preise vor dem Update sind nur so weit vorhanden wie der Recorder-Verlauf |
+| Preisänderung über `input_number` | Ein neuer Wert gilt ab der Stunde seiner Änderung bis zur nächsten Änderung, auch nach gelöschtem Recorder-Verlauf; Festpreis nur, wenn die Entität nie einen Wert hatte | Funktionale Prüfung von #3 (B1): unveränderter Preis fiel nach 10 Tagen auf den Festpreis zurück | Rückwirkende Preise nicht möglich; Wert am Ende der Stunde zählt |
+| Balkonkraftwerk | Gehört zur Amortisation, seine Kosten kommen in die Anschaffungskosten | Es ist im Energie-Dashboard als PV eingetragen und steckt im Hausverbrauch | Keine Codeänderung |
+| Rechenweg beim Inhaber | Hausverbrauch − Netzbezug (Hausverbrauch aus dem Energie-Dashboard, siehe unten) | Der PV-Zähler des GoodWe misst vermutlich DC, Wandlungsverluste würden sonst als Ersparnis zählen | README erklärt den Unterschied |
+| Hausverbrauch-Sensor | Hilfetext (kWh, ohne Batterieladung, Balkonkraftwerk je nach Anschaffung); Meldung unter Reparaturen und PV-Formel für Stunden vor seiner ersten Statistik | Sonst stimmen die Werte still nicht | Feld und Hilfetext durch „Energie aus dem Dashboard“ ersetzt; Meldung und PV-Formel bleiben |
+| Festpreise | Mindestens 0,01 ct/kWh | Beschluss „nur positive Werte“, 0 führte zu zu niedrigen Werten | **Ersetzt**: Vergütung ab 0 (siehe unten) |
+| Energiewerte | Alle Energiewerte aus dem Energie-Dashboard: PV (alle Anlagen inkl. Balkonkraftwerk), Batterie, Netzbezug, Einspeisung, Hausverbrauch. Feld „Hausverbrauch-Sensor“ entfällt | Im Dashboard ist alles richtig angelegt, keine doppelte Pflege | Hausverbrauch nur in neueren HA-Versionen, sonst PV-Formel |
+| Preise | Keine Preise aus dem Energie-Dashboard. „Eigene Preise gelten ab“ bleibt: davor Festpreis, danach Preis-Entität, sonst Festpreis | Ersetzt „davor Kosten aus dem Energie-Dashboard“ vom Planungsgespräch | – |
+| Hinweis unter Reparaturen | Schließbarer Hinweis „Das ist normal, du musst nichts tun“, mit Name und Datum in der Sprache des Nutzers; neu bei anderem Zähler; gelöscht beim Entfernen der Integration | Beide Prüfungen von #3: Meldung verschwand nie und klang nach Fehler | – |
+| Alte Rechenstände | Stände aus 0.4.0 oder älter werden immer einmal neu gerechnet | Fehler aus 0.4.0 sollen bei allen Nutzern verschwinden | Einmal kurz „nicht verfügbar“ |
+| Preisdatei | Absturzsicher schreiben; keine Preise aus der Langzeitstatistik und keine vor „Eigene Preise gelten ab“ merken | Technische Prüfung von #3 | Kleinere Datei |
+| Statistikbeginn Hausverbrauch | Nur bei Neuberechnung oder anderem Zähler abfragen | Technische Prüfung von #3 | Weniger Datenbankabfragen |
+| Festpreise (ersetzt Eintrag oben) | Strompreis mindestens 0,01 ct, Einspeisevergütung ab 0 ct | Ohne Vergütung muss 0 möglich sein | – |
+| Eigenentscheidungen in #3 | Bestätigt: einmalige Neuberechnung nach dem Update, Preisgedächtnis dauerhaft und je Preisart, Wert am Ende der Stunde, erste Statistik-Stunde des Hausverbrauchs mit PV-Formel | – | – |
+| Speicherdateien | Beim Entfernen der Integration werden Rechenstand und Preisdatei gelöscht | Entscheidung 19.12.2026 | – |
+| Release | Version 0.5.0 nach Abschluss der Prüfung veröffentlichen | Entscheidung 19.12.2026 | Erstes GitHub-Release; HACS bietet danach Releases an |
 
 ## Fortschreibung
 

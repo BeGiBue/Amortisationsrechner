@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "PV Amortisation",
-        "description": "Die Energiemengen kommen aus dem Energie-Dashboard. Dort muss eine PV-Anlage eingetragen sein.",
+        "description": "Alle Energiewerte kommen aus dem Energie-Dashboard: PV-Anlagen, Batterie, Netzbezug, Einspeisung und, falls eingetragen, Hausverbrauch (ab Home Assistant 2026.11). Der Hausverbrauch-Zähler soll den gesamten Verbrauch im Haus in kWh zählen, ohne das Laden der Batterie. Im Dashboard muss mindestens eine PV-Anlage stehen. Preise kommen nicht aus dem Dashboard.",
         "data": {
           "investment": "Anschaffungskosten",
           "commissioning_date": "Inbetriebnahme",
@@ -13,20 +13,18 @@
           "price_import_entity": "Strompreis-Entität (optional)",
           "price_export_entity": "Einspeisevergütungs-Entität (optional)",
           "price_from": "Eigene Preise gelten ab",
-          "feed_in_from": "Einspeisevergütung ab",
-          "house_consumption_entity": "Hausverbrauch-Sensor (optional)"
+          "feed_in_from": "Einspeisevergütung ab"
         },
         "data_description": {
           "investment": "Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen.",
           "commissioning_date": "Statistik vor diesem Tag wird ignoriert.",
           "start_savings": "Ersparnis aus der Zeit, bevor Home Assistant Daten hatte (z. B. aus der Wechselrichter-App).",
-          "price_import": "In ct/kWh. Gilt ab dem Datum unten, wenn die Entität keinen Wert hat, und vorher für Stunden ohne Dashboard-Kosten.",
-          "price_export": "In ct/kWh. Regeln wie beim Strompreis.",
-          "price_import_entity": "Sensor oder input_number. Hat ab dem Datum unten immer Vorrang. Vergangene Stunden kommen aus der Langzeitstatistik oder dem Zustandsverlauf. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
+          "price_import": "In ct/kWh, größer als 0. Gilt vor dem Datum „Eigene Preise gelten ab“ immer und danach für Stunden, für die die Entität noch nie einen Wert hatte.",
+          "price_export": "In ct/kWh, 0 erlaubt (keine Vergütung). Regeln wie beim Strompreis.",
+          "price_import_entity": "Sensor oder input_number. Hat ab dem Datum unten Vorrang. Ein neuer Wert gilt ab der Stunde, in der du ihn setzt, bis zur nächsten Änderung. Die Integration merkt sich jeden verwendeten Preis, auch über eine Neuberechnung hinaus. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
           "price_export_entity": "Wie bei der Strompreis-Entität.",
-          "price_from": "Davor werden die Kosten aus dem Energie-Dashboard verwendet. Leer = ab Installation der Integration. Änderung rechnet alles neu.",
-          "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Dashboard, Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung.",
-          "house_consumption_entity": "kWh-Zähler des gesamten Hausverbrauchs. Gesetzt: Eigenverbrauch = Hausverbrauch − Netzbezug (unabhängig davon, ob der PV-Zähler DC oder AC misst). Leer: PV − Einspeisung − Batterieladung + Batterieentladung aus dem Energie-Dashboard."
+          "price_from": "Ab diesem Tag gelten die Preis-Entitäten, davor nur die Festpreise. Leer = ab Installation der Integration. Änderung rechnet alles neu.",
+          "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung."
         }
       }
     },
@@ -50,21 +48,20 @@
           "price_import_entity": "Strompreis-Entität (optional)",
           "price_export_entity": "Einspeisevergütungs-Entität (optional)",
           "price_from": "Eigene Preise gelten ab",
-          "feed_in_from": "Einspeisevergütung ab",
-          "house_consumption_entity": "Hausverbrauch-Sensor (optional)"
+          "feed_in_from": "Einspeisevergütung ab"
         },
         "data_description": {
           "investment": "Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen.",
           "commissioning_date": "Statistik vor diesem Tag wird ignoriert.",
           "start_savings": "Ersparnis aus der Zeit, bevor Home Assistant Daten hatte (z. B. aus der Wechselrichter-App).",
-          "price_import": "In ct/kWh. Gilt ab dem Datum unten, wenn die Entität keinen Wert hat, und vorher für Stunden ohne Dashboard-Kosten.",
-          "price_export": "In ct/kWh. Regeln wie beim Strompreis.",
-          "price_import_entity": "Sensor oder input_number. Hat ab dem Datum unten immer Vorrang. Vergangene Stunden kommen aus der Langzeitstatistik oder dem Zustandsverlauf. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
+          "price_import": "In ct/kWh, größer als 0. Gilt vor dem Datum „Eigene Preise gelten ab“ immer und danach für Stunden, für die die Entität noch nie einen Wert hatte.",
+          "price_export": "In ct/kWh, 0 erlaubt (keine Vergütung). Regeln wie beim Strompreis.",
+          "price_import_entity": "Sensor oder input_number. Hat ab dem Datum unten Vorrang. Ein neuer Wert gilt ab der Stunde, in der du ihn setzt, bis zur nächsten Änderung. Die Integration merkt sich jeden verwendeten Preis, auch über eine Neuberechnung hinaus. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
           "price_export_entity": "Wie bei der Strompreis-Entität.",
-          "price_from": "Davor werden die Kosten aus dem Energie-Dashboard verwendet. Leer = ab Installation der Integration. Änderung rechnet alles neu.",
-          "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Dashboard, Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung.",
-          "house_consumption_entity": "kWh-Zähler des gesamten Hausverbrauchs. Gesetzt: Eigenverbrauch = Hausverbrauch − Netzbezug (unabhängig davon, ob der PV-Zähler DC oder AC misst). Leer: PV − Einspeisung − Batterieladung + Batterieentladung aus dem Energie-Dashboard."
-        }
+          "price_from": "Ab diesem Tag gelten die Preis-Entitäten, davor nur die Festpreise. Leer = ab Installation der Integration. Änderung rechnet alles neu.",
+          "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung."
+        },
+        "description": "Alle Energiewerte kommen aus dem Energie-Dashboard: PV-Anlagen, Batterie, Netzbezug, Einspeisung und, falls eingetragen, Hausverbrauch (ab Home Assistant 2026.11). Der Hausverbrauch-Zähler soll den gesamten Verbrauch im Haus in kWh zählen, ohne das Laden der Batterie. Im Dashboard muss mindestens eine PV-Anlage stehen. Preise kommen nicht aus dem Dashboard."
       }
     }
   },
@@ -96,6 +93,16 @@
       "recalculate": {
         "name": "Neu berechnen"
       }
+    }
+  },
+  "issues": {
+    "house_statistics": {
+      "title": "PV Amortisation: Hausverbrauch hat erst später Statistik",
+      "description": "Der Hausverbrauch aus dem Energie-Dashboard ({name}) hat erst ab {since} Statistik. Für die Zeit davor rechnet PV Amortisation den Eigenverbrauch aus PV-Erzeugung, Einspeisung und Batterie. Das ist normal, wenn du den Zähler später angelegt hast. Du musst nichts tun und kannst den Hinweis mit „Ignorieren“ ausblenden."
+    },
+    "house_statistics_none": {
+      "title": "PV Amortisation: Hausverbrauch hat noch keine Statistik",
+      "description": "Der Hausverbrauch aus dem Energie-Dashboard ({name}) hat noch keine Statistik. Bis dahin rechnet PV Amortisation den Eigenverbrauch aus PV-Erzeugung, Einspeisung und Batterie. Das ist normal, wenn du den Zähler gerade erst angelegt hast. Du musst nichts tun und kannst den Hinweis mit „Ignorieren“ ausblenden."
     }
   }
 }

@@ -1,0 +1,37 @@
+# Changelog
+
+## 0.5.0
+
+Erstes Release. Die Stände 0.1.0 bis 0.4.0 waren ungeprüfte Entwicklungsstände.
+
+### Wenn du von 0.4.0 aktualisierst
+
+- Nach dem Update rechnet die Integration einmal die ganze Historie neu. Die Sensoren sind dabei einige Minuten „nicht verfügbar“. Werte, die 0.4.0 zu hoch berechnet hat, verschwinden dabei.
+- Das Feld „Hausverbrauch-Sensor“ gibt es nicht mehr. Der Hausverbrauch kommt jetzt aus dem Energie-Dashboard (Eintrag „Hausverbrauch“, ab Home Assistant 2026.11). Hattest du dort einen anderen Zähler gewählt als im Dashboard, ändern sich die Werte. Ob der Hausverbrauch genutzt wird, zeigt das Attribut `preisquellen_stunden` am Sensor „Ersparnis gesamt“: `self_house` muss größer als 0 sein.
+- Kosten aus dem Energie-Dashboard nutzt die Integration nicht mehr. Vor „Eigene Preise gelten ab“ gilt der Festpreis. Prüfe deshalb, ob deine Festpreise stimmen.
+- Ein Strompreis von 0 ct lässt sich nicht mehr speichern. Steht bei dir 0, rechnet die Integration damit weiter, bis du die Optionen das nächste Mal speicherst.
+
+### Rechnung
+
+- Alle Energiewerte kommen aus dem Energie-Dashboard: PV-Anlagen, Batterie, Netzbezug, Einspeisung und Hausverbrauch. Mit Hausverbrauch gilt Eigenverbrauch = Hausverbrauch − Netzbezug, sonst PV − Einspeisung − Batterieladung + Batterieentladung.
+- Hat der Hausverbrauch erst später Statistik als die PV-Anlage, rechnet die Integration davor mit der PV-Formel und zeigt unter Einstellungen → Reparaturen einen Hinweis. Du musst nichts tun und kannst ihn mit „Ignorieren“ ausblenden.
+- Fehlt in der Statistik eine Stunde, gleicht Home Assistant das über die nächste Stunde aus. Die Integration rechnet ohne Sonderregel weiter, die Summen stimmen.
+- Bricht die Berechnung der Historie ab, zählt der nächste Versuch nichts doppelt. Jeder fertige Monat wird sofort gespeichert.
+
+### Preise
+
+- Ändert sich der Wert einer Preis-Entität, etwa einer `input_number`, gilt der neue Preis ab der Stunde der Änderung bis zur nächsten. Das bleibt auch nach „Neu berechnen“ so.
+- Die Integration merkt sich Preise aus dem Zustandsverlauf, den der Recorder normalerweise nur 10 Tage aufhebt. Für Stunden vor diesem Update gilt das nur, soweit der Verlauf noch vorhanden war. Ältere Stunden bekommen den Festpreis.
+- Die Einspeisevergütung darf 0 ct sein.
+
+### Sonstiges
+
+- Beim Entfernen der Integration werden ihre Speicherdateien und Hinweise gelöscht.
+- Die Einrichtung wartet nicht mehr auf die Berechnung der Historie. Die läuft im Hintergrund.
+
+### Bekannte Einschränkungen
+
+- Rückwirkende Preise lassen sich nicht eintragen. Ein neuer Wert gilt ab dem Zeitpunkt, an dem du ihn setzt.
+- Ein versehentlich falsch gesetzter Preis bleibt für die betroffenen Stunden gespeichert.
+- Fügst du im Energie-Dashboard einen Zähler hinzu, gilt er nur für neue Stunden. Für die Vergangenheit drückst du „Neu berechnen“.
+- Die Prognose „Amortisiert am“ ist im ersten Betriebsjahr nur ein grober Wert, weil sie von der Jahreszeit abhängt.

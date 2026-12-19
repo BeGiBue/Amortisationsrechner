@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "PV Amortisation",
-        "description": "Energy values come from the energy dashboard, which must contain a solar source.",
+        "description": "All energy values come from the energy dashboard: solar, battery, grid import, export and, if configured, home consumption (Home Assistant 2026.11 or later). The home consumption meter should count total consumption in the house in kWh, without battery charging. At least one solar source is required. Prices do not come from the dashboard.",
         "data": {
           "investment": "Purchase cost",
           "commissioning_date": "Commissioning date",
@@ -13,20 +13,18 @@
           "price_import_entity": "Electricity price entity (optional)",
           "price_export_entity": "Feed-in tariff entity (optional)",
           "price_from": "Own prices apply from",
-          "feed_in_from": "Feed-in tariff from",
-          "house_consumption_entity": "House consumption sensor (optional)"
+          "feed_in_from": "Feed-in tariff from"
         },
         "data_description": {
           "investment": "Total cost incl. battery. Increase it for extensions.",
           "commissioning_date": "Statistics before this day are ignored.",
           "start_savings": "Savings from before Home Assistant had data (e.g. from the inverter app).",
-          "price_import": "In ct/kWh. Used from the date below when the entity has no value, and before it for hours without dashboard costs.",
-          "price_export": "In ct/kWh. Same rules as the electricity price.",
-          "price_import_entity": "Sensor or input_number. Always takes priority from the date below. Past hours come from long-term statistics or the state history. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh.",
+          "price_import": "In ct/kWh, greater than 0. Always used before the date \"Own prices apply from\", and after it for hours for which the entity never had a value.",
+          "price_export": "In ct/kWh, 0 allowed (no feed-in tariff). Same rules as the electricity price.",
+          "price_import_entity": "Sensor or input_number. Takes priority from the date below. A new value applies from the hour you set it until the next change. Every price used is remembered, also across recalculations. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh.",
           "price_export_entity": "Same as the electricity price entity.",
-          "price_from": "Before this, energy dashboard costs are used. Empty = from installing the integration. Changing it recalculates everything.",
-          "feed_in_from": "Before this day, exported energy is valued at 0, whatever the dashboard, entity or fixed price say (e.g. until grid registration). Empty = always paid.",
-          "house_consumption_entity": "kWh meter of total house consumption. Set: self-consumption = house consumption − grid import. Empty: PV − export − battery charge + battery discharge from the energy dashboard."
+          "price_from": "From this day the price entities apply, before it only the fixed prices. Empty = from installing the integration. Changing it recalculates everything.",
+          "feed_in_from": "Before this day, exported energy is valued at 0, whatever the entity or fixed price say (e.g. until grid registration). Empty = always paid."
         }
       }
     },
@@ -50,21 +48,20 @@
           "price_import_entity": "Electricity price entity (optional)",
           "price_export_entity": "Feed-in tariff entity (optional)",
           "price_from": "Own prices apply from",
-          "feed_in_from": "Feed-in tariff from",
-          "house_consumption_entity": "House consumption sensor (optional)"
+          "feed_in_from": "Feed-in tariff from"
         },
         "data_description": {
           "investment": "Total cost incl. battery. Increase it for extensions.",
           "commissioning_date": "Statistics before this day are ignored.",
           "start_savings": "Savings from before Home Assistant had data (e.g. from the inverter app).",
-          "price_import": "In ct/kWh. Used from the date below when the entity has no value, and before it for hours without dashboard costs.",
-          "price_export": "In ct/kWh. Same rules as the electricity price.",
-          "price_import_entity": "Sensor or input_number. Always takes priority from the date below. Past hours come from long-term statistics or the state history. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh.",
+          "price_import": "In ct/kWh, greater than 0. Always used before the date \"Own prices apply from\", and after it for hours for which the entity never had a value.",
+          "price_export": "In ct/kWh, 0 allowed (no feed-in tariff). Same rules as the electricity price.",
+          "price_import_entity": "Sensor or input_number. Takes priority from the date below. A new value applies from the hour you set it until the next change. Every price used is remembered, also across recalculations. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh.",
           "price_export_entity": "Same as the electricity price entity.",
-          "price_from": "Before this, energy dashboard costs are used. Empty = from installing the integration. Changing it recalculates everything.",
-          "feed_in_from": "Before this day, exported energy is valued at 0, whatever the dashboard, entity or fixed price say (e.g. until grid registration). Empty = always paid.",
-          "house_consumption_entity": "kWh meter of total house consumption. Set: self-consumption = house consumption − grid import. Empty: PV − export − battery charge + battery discharge from the energy dashboard."
-        }
+          "price_from": "From this day the price entities apply, before it only the fixed prices. Empty = from installing the integration. Changing it recalculates everything.",
+          "feed_in_from": "Before this day, exported energy is valued at 0, whatever the entity or fixed price say (e.g. until grid registration). Empty = always paid."
+        },
+        "description": "All energy values come from the energy dashboard: solar, battery, grid import, export and, if configured, home consumption (Home Assistant 2026.11 or later). The home consumption meter should count total consumption in the house in kWh, without battery charging. At least one solar source is required. Prices do not come from the dashboard."
       }
     }
   },
@@ -96,6 +93,16 @@
       "recalculate": {
         "name": "Recalculate"
       }
+    }
+  },
+  "issues": {
+    "house_statistics": {
+      "title": "PV Amortisation: home consumption has statistics only from a later date",
+      "description": "Home consumption from the energy dashboard ({name}) has statistics only from {since}. For earlier hours PV Amortisation calculates self-consumption from solar production, export and battery. This is normal if you added the meter later. You do not need to do anything and can hide this message with \"Ignore\"."
+    },
+    "house_statistics_none": {
+      "title": "PV Amortisation: home consumption has no statistics yet",
+      "description": "Home consumption from the energy dashboard ({name}) has no statistics yet. Until then PV Amortisation calculates self-consumption from solar production, export and battery. This is normal if you just added the meter. You do not need to do anything and can hide this message with \"Ignore\"."
     }
   }
 }
