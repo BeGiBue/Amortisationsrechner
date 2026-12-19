@@ -36,6 +36,10 @@ Schreibe alle Rückfragen, Berichte und Empfehlungen auf Deutsch. Setze keine Pr
 4. Welche Möglichkeit empfiehlst du und warum?
 5. Stelle eine konkrete Frage und warte mit dem betroffenen Schritt auf die Antwort.
 
+## Texte in der Dokumentation
+
+Texte für README, CHANGELOG, Release-Notizen und `docs/` werden vor dem Vorschlag mit dem Skill `humanizer:humanizer` überarbeitet. Er entfernt typische KI-Formulierungen, ohne Inhalte zu ändern. Code, Befehle, Pfade und Einheiten bleiben unverändert.
+
 ## Zusammenarbeit
 
 Gearbeitet wird im öffentlichen Repository `BeGiBue/Amortisationsrechner`. Je Aufgabe ein Issue, ein eigener Arbeitszweig (Branch) und ein eigener Änderungsvorschlag (Pull Request). Nie direkt auf `main` schreiben. Beschränke Änderungen auf den Auftrag. Erfasse weitere Fehler separat im Bericht. Keine eigenmächtige Erweiterung, Versionsänderung, Zusammenführung oder Veröffentlichung.

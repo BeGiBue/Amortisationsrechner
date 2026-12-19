@@ -34,6 +34,8 @@ Entscheider Projektinhaber, Status gültig.
 | Wo wird entwickelt? | Nur im öffentlichen Repo, je Aufgabe Branch und Pull Request | Regeln und Berichte sind öffentlich sichtbar |
 | Prüfung | Zwei unabhängige Prüfer (technisch, funktional) je Änderung | Jede Änderung dauert länger |
 | Releases | HACS bekommt nur vom Inhaber freigegebene Releases; Version, Changelog und Release nur mit ausdrücklicher Zustimmung | Bis zum ersten Release installiert HACS weiterhin den Stand von `main` |
+| Regeln ohne Reviews | Der Inhaber gibt die Erstfassung der Arbeitsregeln (PR #1) direkt frei, ohne zwei Reviews | Einmalig für die Regeln, gilt nicht für Code |
+| Texte in der Dokumentation | Werden mit dem Skill `humanizer:humanizer` überarbeitet | Gilt für README, CHANGELOG, Release-Notizen und `docs/` |
 | Ohne Freigabe umgesetzte Stände 0.2.0–0.4.0 | Auf `main` behalten und nachträglich prüfen | Siehe Tabelle unten |
 
 ## Vom Agent ohne Freigabe umgesetzt – Status in Prüfung
