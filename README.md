@@ -4,7 +4,7 @@ Berechnet, wie viel deine PV-Anlage schon eingespart hat und wann sie sich bezah
 
 ## Installation
 
-1. In HACS → Benutzerdefinierte Repositories → `https://github.com/BeGiBue/Ammortisationsrechner` als Typ *Integration* hinzufügen.
+1. In HACS → Benutzerdefinierte Repositories → `https://github.com/BeGiBue/Amortisationsrechner` als Typ *Integration* hinzufügen.
 2. „PV Amortisation“ installieren und Home Assistant neu starten.
 3. Einstellungen → Geräte & Dienste → Integration hinzufügen → **PV Amortisation**.
 
