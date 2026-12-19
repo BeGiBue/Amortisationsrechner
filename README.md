@@ -17,9 +17,9 @@ Voraussetzung: Im Energie-Dashboard ist eine PV-Anlage eingetragen (Netz und Bat
 | Anschaffungskosten | Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen. |
 | Inbetriebnahme | Statistik vor diesem Tag wird ignoriert (optional). |
 | Ersparnis vor Statistikbeginn | Ersparnis aus der Zeit, bevor HA Daten hatte, z. B. aus der Wechselrichter-App (optional). |
-| Hausverbrauch-Sensor | Optional. kWh-Zähler des gesamten Hausverbrauchs. Gesetzt: Eigenverbrauch = Hausverbrauch − Netzbezug. |
-| Strompreis / Einspeisevergütung (Festpreis) | Rückfallwert in ct/kWh. |
-| Strompreis-Entität / Vergütungs-Entität | Eigene Preise als `sensor`, `input_number` oder `number`, z. B. Tibber (optional). Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh. |
+| Hausverbrauch-Sensor | Optional. kWh-Zähler für den gesamten Verbrauch im Haus, ohne das Laden der Batterie. Ein Balkonkraftwerk gehört dazu, wenn seine Kosten in den Anschaffungskosten stecken. |
+| Strompreis / Einspeisevergütung (Festpreis) | Rückfallwert in ct/kWh, mindestens 0,01. |
+| Strompreis-Entität / Vergütungs-Entität | Eigene Preise als `sensor`, `input_number` oder `number`, z. B. Tibber (optional). Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh. Jeder gelesene Preis wird gemerkt. |
 | Eigene Preise gelten ab | Ab diesem Tag gelten deine eigenen Preise. Leer = ab Installation der Integration. |
 | Einspeisevergütung ab | Vor diesem Tag wird Einspeisung mit 0 bewertet, z. B. bis zur Anmeldung beim Netzbetreiber. Leer = immer Vergütung. |
 
@@ -35,14 +35,16 @@ Eigenverbrauch = PV − Einspeisung − Batterieladung + Batterieentladung    (o
 Ersparnis      = Eigenverbrauch × Strompreis + Einspeisung × Vergütung
 ```
 
-Die Variante mit Hausverbrauch ist unabhängig davon, ob der PV-Zähler DC oder AC misst. Fehlende Zählerwerte: Fehlt der PV-Wert einer Stunde (z. B. Wechselrichter nachts offline), gilt PV = 0 und der Eigenverbrauch wird nicht negativ. Fehlt Hausverbrauch oder Netzbezug, wird nur die Einspeisung gewertet. Die Stunden je Fall stehen im Attribut `preisquellen_stunden` (`self_pv`, `self_pv_missing`, `self_house`, `self_missing_rows`).
+Mit Hausverbrauch-Sensor zählen nur Werte von der Wechselstromseite. Das ist genauer, wenn der Wechselrichter die PV-Erzeugung auf der Modulseite (DC) misst, wie viele Hybridwechselrichter. Für Stunden vor der ersten Statistik des Sensors rechnet die Integration mit der PV-Formel und meldet das unter Einstellungen → Reparaturen.
+
+Fehlt in der Statistik eine Stunde, schreibt Home Assistant deren Energie der nächsten vorhandenen Stunde zu. Die Integration rechnet deshalb ohne Sonderregel weiter. Eine einzelne Stunde kann dann negativ sein, die Tagessumme stimmt. Wie viele Stunden mit welcher Formel gerechnet wurden, steht im Attribut `preisquellen_stunden` (`self_house`, `self_pv`).
 
 Welcher Preis gilt:
 
 - **Ab „Eigene Preise gelten ab“**: Preis-Entität (Stundenmittel aus der Langzeitstatistik, sonst Zustandsverlauf des Recorders) → Festpreis.
 - **Davor**: Kosten aus dem Energie-Dashboard (Kosten ÷ Netzbezug der Stunde) → zuletzt bekannter Dashboard-Preis → Festpreis.
 
-Hat die Entität keine Langzeitstatistik (z. B. `input_number`), wird ihr Zustandsverlauf genutzt. Der Recorder hebt den standardmäßig 10 Tage auf; für ältere Stunden gilt dann der Festpreis.
+Hat die Entität keine Langzeitstatistik (z. B. `input_number`), nutzt die Integration ihren Zustandsverlauf. Den hebt der Recorder normalerweise 10 Tage auf. Damit ältere Preise bei einer Neuberechnung erhalten bleiben, merkt sich die Integration jeden gelesenen Preis in `.storage/pv_amortisation.<id>.prices`. Für Stunden ohne gemerkten Preis gilt der Festpreis.
 
 **Prognose:** Restbetrag ÷ durchschnittliche Ersparnis pro Tag der letzten 365 Tage (bei jüngeren Anlagen: der bisherigen Laufzeit). Im ersten Jahr daher saisonal verzerrt.
 
@@ -61,7 +63,7 @@ Nicht berücksichtigt: Wartung, Versicherung, Degradation, Finanzierung.
 
 ## Funktionsweise
 
-Beim ersten Start wird die gesamte Statistik einmal im Hintergrund ausgewertet (in Monatsblöcken); bis dahin sind die Sensoren „nicht verfügbar“. Danach werden alle 30 Minuten nur die neu hinzugekommenen Stunden verarbeitet. Der Zwischenstand liegt in `.storage/pv_amortisation.<id>`.
+Beim ersten Start wertet die Integration die gesamte Statistik im Hintergrund aus, Monat für Monat. Jeder fertige Monat wird sofort gespeichert, und nach einem Abbruch macht der nächste Lauf dort weiter. Bis alles fertig ist, sind die Sensoren „nicht verfügbar“. Danach werden alle 30 Minuten nur die neu hinzugekommenen Stunden verarbeitet. Der Zwischenstand liegt in `.storage/pv_amortisation.<id>`.
 
 Die Integration liest die Konfiguration des Energie-Dashboards über interne Home-Assistant-Funktionen. Ein HA-Update kann das ändern. Bei Fehlern bitte ein Issue mit Debug-Log öffnen.
 

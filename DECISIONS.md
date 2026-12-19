@@ -46,10 +46,24 @@ Entscheider Projektinhaber, Status gültig.
 | 0.2.0 | Einrichtung blockiert | Berechnung der Historie im Hintergrund, Sensoren bis dahin „nicht verfügbar“ | Behebt „Invalid flow specified“ |
 | 0.2.0 | Alte Einträge mit €/kWh | Automatische Umrechnung × 100 (Konfig-Version 2) | Betraf keinen echten Eintrag |
 | 0.2.0 | Preis-Entität ohne Einheit | Werte ab 1 gelten als ct/kWh, kleinere als €/kWh | Annahme |
-| 0.2.0 | Preis aus Zustandsverlauf | Wert zur Stundenmitte; Verlauf reicht so weit wie der Recorder (Standard 10 Tage), davor Festpreis | – |
+| 0.2.0 | Preis aus Zustandsverlauf | Wert zur Stundenmitte; Verlauf reicht so weit wie der Recorder (Standard 10 Tage), davor Festpreis | Ergänzt durch Preisgedächtnis (#2) |
 | 0.3.0 | Einspeisevergütung erst ab Datum | Feld „Einspeisevergütung ab“, davor 0 ct unabhängig von allen Preisquellen | – |
 | 0.4.0 | Eigenverbrauch mit Hausverbrauch | Optionaler Sensor: Eigenverbrauch = Hausverbrauch − Netzbezug | Neues Berechnungsverfahren |
-| 0.4.0 | Fehlende Zählerwerte | Fehlt PV: PV = 0, nie negativ. Fehlt Haus- oder Netzwert: nur Einspeisung | Neues Berechnungsverfahren |
+| 0.4.0 | Fehlende Zählerwerte | Fehlt PV: PV = 0, nie negativ. Fehlt Haus- oder Netzwert: nur Einspeisung | **Aufgehoben** am 19.12.2026, ersetzt durch #2 |
+
+## Einträge ab 19.12.2026 (nach den Prüfungen von 0.4.0)
+
+Entscheider jeweils Projektinhaber, Status gültig, Bezug Issue #2.
+
+| Fragestellung | Entscheidung | Begründung | Auswirkung |
+|---|---|---|---|
+| Doppelzählung nach Fehler | Beheben: jeder fertige Monatsblock wird gespeichert, der nächste Versuch setzt dort fort | Technische Prüfung: 337 € statt 211 € im Test | Danach keine stillen Überhöhungen |
+| Fehlende Zählerwerte | Lückenschutz entfernen, normal rechnen | HA schlägt die Energie einer fehlenden Stunde der nächsten zu; der Schutz zählte zu viel | Einzelne Stunden können negativ sein, Summen stimmen |
+| Preise aus Entitäten ohne Statistik | Die Integration merkt sich jeden gelesenen Preis und nutzt ihn bei Neuberechnung | Beschluss „Preisänderung gilt ab Zeitpunkt der Änderung“ auch für `input_number` | Eigene Speicherdatei, wenige hundert KB pro Jahr; Preise vor dem Update sind nur so weit vorhanden wie der Recorder-Verlauf |
+| Balkonkraftwerk | Gehört zur Amortisation, seine Kosten kommen in die Anschaffungskosten | Es ist im Energie-Dashboard als PV eingetragen und steckt im Hausverbrauch | Keine Codeänderung |
+| Rechenweg beim Inhaber | Hausverbrauch − Netzbezug | Der PV-Zähler des GoodWe misst vermutlich DC, Wandlungsverluste würden sonst als Ersparnis zählen | README erklärt den Unterschied |
+| Hausverbrauch-Sensor | Hilfetext (kWh, ohne Batterieladung, Balkonkraftwerk je nach Anschaffung); Meldung unter Reparaturen und PV-Formel für Stunden vor seiner ersten Statistik | Sonst stimmen die Werte still nicht | – |
+| Festpreise | Mindestens 0,01 ct/kWh | Beschluss „nur positive Werte“, 0 führte zu zu niedrigen Werten | Dialog lehnt 0 ab |
 
 ## Fortschreibung
 

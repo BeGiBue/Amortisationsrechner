@@ -17,7 +17,7 @@ _spec.loader.exec_module(calc)
 
 from functools import partial
 
-H = partial(calc.HourData, has_pv=True, has_import=True)
+H = calc.HourData
 CFG = calc.PriceSettings(fixed_import=0.30, fixed_export=0.08, own_prices_from=1000.0)
 
 
@@ -103,23 +103,21 @@ def test_no_feed_in_before_start_date():
     assert st.source_counts["export_before_feed_in"] == 1
 
 
-def test_missing_pv_row_never_negative():
-    # Wechselrichter offline, Batterie lädt aus dem Netz: nicht negativ
-    h = calc.HourData(start=0, battery_charge=2)
-    assert h.self_consumption_checked() == (0.0, "self_pv_missing")
-    # Wechselrichter offline, Batterie entlädt ins Haus: zählt weiter
-    h = calc.HourData(start=0, battery_discharge=1.5)
-    assert h.self_consumption == 1.5
+def test_no_clamping_without_house_sensor():
+    # Netzladen der Batterie: Stunde negativ, gleicht sich beim Entladen aus
+    night = calc.HourData(start=0, battery_charge=2)
+    morning = calc.HourData(start=3600, battery_discharge=2)
+    assert night.self_consumption_checked() == (-2.0, "self_pv")
+    assert night.self_consumption + morning.self_consumption == 0
 
 
 def test_house_mode():
-    h = H(start=0, pv=5, grid_export=3, house_mode=True, house=2.5, grid_import=0.5)
+    h = H(start=0, pv=5, grid_export=3, house=2.5, grid_import=0.5)
     assert h.self_consumption_checked() == (2.0, "self_house")
 
 
-def test_house_mode_missing_rows_counts_only_export():
-    st = calc.PriceState()
-    cfg = calc.PriceSettings(fixed_import=0.30, fixed_export=0.08, own_prices_from=0.0)
-    h = calc.HourData(start=0, grid_export=1, house_mode=True, house=None)
-    assert calc.hour_savings(h, cfg, st) == pytest.approx(0.08)
-    assert st.source_counts["self_missing_rows"] == 1
+def test_house_gap_counts_import_as_negative():
+    # Lücke im Hausverbrauch: HA schlägt die Energie der nächsten Stunde zu
+    gap = H(start=0, house=0.0, grid_import=0.5)
+    nxt = H(start=3600, house=2.2, grid_import=0.5)
+    assert gap.self_consumption + nxt.self_consumption == pytest.approx(1.2)

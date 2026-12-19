@@ -37,7 +37,7 @@ def _euro(step: float = 0.01) -> selector.NumberSelector:
 def _price() -> selector.NumberSelector:
     return selector.NumberSelector(
         selector.NumberSelectorConfig(
-            min=0, max=200, step=0.01,
+            min=0.01, max=200, step=0.01,
             mode=selector.NumberSelectorMode.BOX, unit_of_measurement="ct/kWh",
         )
     )

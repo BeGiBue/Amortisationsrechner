@@ -25,31 +25,23 @@ class HourData:
     # Eigene Preis-Sensoren (€/kWh, bereits umgerechnet)
     sensor_import_price: float | None = None
     sensor_export_price: float | None = None
-    # Welche Zähler für diese Stunde eine Statistik-Zeile haben
-    has_pv: bool = False
-    has_import: bool = False
-    # Hausverbrauch (kWh); None = Modus "PV-Formel" bzw. Zeile fehlt
+    # Hausverbrauch (kWh). None: PV-Formel verwenden (kein Hausverbrauch-Sensor
+    # oder Stunde liegt vor dessen erster Statistik).
     house: float | None = None
-    house_mode: bool = False
 
     def self_consumption_checked(self) -> tuple[float, str]:
         """Selbst genutzter Strom (kWh) und wie er ermittelt wurde.
 
-        Netzgeladener Batteriestrom hebt sich in beiden Formeln über die
-        Stunden auf; deshalb wird bei vollständigen Daten bewusst nicht auf 0
-        begrenzt. Fehlt eine Zeile, wird vorsichtig gerechnet.
+        Bewusst ohne Begrenzung auf 0 und ohne Sonderbehandlung fehlender
+        Stunden: Home Assistant rechnet die Energie einer fehlenden Stunde der
+        nächsten vorhandenen Stunde zu, netzgeladener Batteriestrom hebt sich
+        über Laden und Entladen auf. Über mehrere Stunden stimmt die Summe.
         """
-        if self.house_mode:
-            if self.house is None or not self.has_import:
-                return 0.0, "self_missing_rows"  # unbekannt -> nur Einspeisung werten
+        if self.house is not None:
             return self.house - self.grid_import, "self_house"
         value = (
             self.pv - self.grid_export - self.battery_charge + self.battery_discharge
         )
-        if not self.has_pv:
-            # Kein PV-Wert (z. B. Wechselrichter nachts offline): PV = 0 annehmen,
-            # aber nie negativ werden lassen.
-            return max(0.0, value), "self_pv_missing"
         return value, "self_pv"
 
     @property

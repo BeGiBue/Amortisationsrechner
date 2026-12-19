@@ -20,13 +20,13 @@
           "investment": "Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen.",
           "commissioning_date": "Statistik vor diesem Tag wird ignoriert.",
           "start_savings": "Ersparnis aus der Zeit, bevor Home Assistant Daten hatte (z. B. aus der Wechselrichter-App).",
-          "price_import": "In ct/kWh. Gilt ab dem Datum unten, wenn die Entität keinen Wert hat, und vorher für Stunden ohne Dashboard-Kosten.",
+          "price_import": "In ct/kWh, größer als 0. Gilt ab dem Datum unten, wenn die Entität für eine Stunde keinen Preis liefert, und vorher für Stunden ohne Dashboard-Kosten.",
           "price_export": "In ct/kWh. Regeln wie beim Strompreis.",
-          "price_import_entity": "Sensor oder input_number. Hat ab dem Datum unten immer Vorrang. Vergangene Stunden kommen aus der Langzeitstatistik oder dem Zustandsverlauf. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
+          "price_import_entity": "Sensor oder input_number. Hat ab dem Datum unten Vorrang. Die Integration merkt sich jeden gelesenen Preis, damit eine spätere Neuberechnung ihn wiederfindet. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
           "price_export_entity": "Wie bei der Strompreis-Entität.",
           "price_from": "Davor werden die Kosten aus dem Energie-Dashboard verwendet. Leer = ab Installation der Integration. Änderung rechnet alles neu.",
           "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Dashboard, Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung.",
-          "house_consumption_entity": "kWh-Zähler des gesamten Hausverbrauchs. Gesetzt: Eigenverbrauch = Hausverbrauch − Netzbezug (unabhängig davon, ob der PV-Zähler DC oder AC misst). Leer: PV − Einspeisung − Batterieladung + Batterieentladung aus dem Energie-Dashboard."
+          "house_consumption_entity": "kWh-Zähler für den gesamten Verbrauch im Haus, ohne das Laden der Batterie. Ein Balkonkraftwerk gehört dazu, wenn seine Kosten in den Anschaffungskosten stecken. Gesetzt: Eigenverbrauch = Hausverbrauch − Netzbezug. Für Stunden vor der ersten Statistik dieses Sensors gilt die PV-Formel. Leer: PV − Einspeisung − Batterieladung + Batterieentladung aus dem Energie-Dashboard."
         }
       }
     },
@@ -57,13 +57,13 @@
           "investment": "Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen.",
           "commissioning_date": "Statistik vor diesem Tag wird ignoriert.",
           "start_savings": "Ersparnis aus der Zeit, bevor Home Assistant Daten hatte (z. B. aus der Wechselrichter-App).",
-          "price_import": "In ct/kWh. Gilt ab dem Datum unten, wenn die Entität keinen Wert hat, und vorher für Stunden ohne Dashboard-Kosten.",
+          "price_import": "In ct/kWh, größer als 0. Gilt ab dem Datum unten, wenn die Entität für eine Stunde keinen Preis liefert, und vorher für Stunden ohne Dashboard-Kosten.",
           "price_export": "In ct/kWh. Regeln wie beim Strompreis.",
-          "price_import_entity": "Sensor oder input_number. Hat ab dem Datum unten immer Vorrang. Vergangene Stunden kommen aus der Langzeitstatistik oder dem Zustandsverlauf. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
+          "price_import_entity": "Sensor oder input_number. Hat ab dem Datum unten Vorrang. Die Integration merkt sich jeden gelesenen Preis, damit eine spätere Neuberechnung ihn wiederfindet. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
           "price_export_entity": "Wie bei der Strompreis-Entität.",
           "price_from": "Davor werden die Kosten aus dem Energie-Dashboard verwendet. Leer = ab Installation der Integration. Änderung rechnet alles neu.",
           "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Dashboard, Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung.",
-          "house_consumption_entity": "kWh-Zähler des gesamten Hausverbrauchs. Gesetzt: Eigenverbrauch = Hausverbrauch − Netzbezug (unabhängig davon, ob der PV-Zähler DC oder AC misst). Leer: PV − Einspeisung − Batterieladung + Batterieentladung aus dem Energie-Dashboard."
+          "house_consumption_entity": "kWh-Zähler für den gesamten Verbrauch im Haus, ohne das Laden der Batterie. Ein Balkonkraftwerk gehört dazu, wenn seine Kosten in den Anschaffungskosten stecken. Gesetzt: Eigenverbrauch = Hausverbrauch − Netzbezug. Für Stunden vor der ersten Statistik dieses Sensors gilt die PV-Formel. Leer: PV − Einspeisung − Batterieladung + Batterieentladung aus dem Energie-Dashboard."
         }
       }
     }
@@ -96,6 +96,12 @@
       "recalculate": {
         "name": "Neu berechnen"
       }
+    }
+  },
+  "issues": {
+    "house_statistics": {
+      "title": "PV Amortisation: Hausverbrauch-Sensor hat nicht für den ganzen Zeitraum Statistik",
+      "description": "Der Sensor {entity} hat erst ab {since} eine Langzeitstatistik (\"-\" bedeutet: noch gar keine). Für die Stunden davor rechnet PV Amortisation den Eigenverbrauch mit der PV-Formel aus dem Energie-Dashboard (PV − Einspeisung − Batterieladung + Batterieentladung). Prüfe, ob der Sensor in kWh zählt und state_class total oder total_increasing hat. Die Meldung verschwindet, sobald die Statistik den ganzen Zeitraum abdeckt."
     }
   }
 }
