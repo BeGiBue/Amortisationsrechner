@@ -17,6 +17,7 @@ Voraussetzung: Im Energie-Dashboard ist eine PV-Anlage eingetragen (Netz und Bat
 | Anschaffungskosten | Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen. |
 | Inbetriebnahme | Statistik vor diesem Tag wird ignoriert (optional). |
 | Ersparnis vor Statistikbeginn | Ersparnis aus der Zeit, bevor HA Daten hatte, z. B. aus der Wechselrichter-App (optional). |
+| Hausverbrauch-Sensor | Optional. kWh-Zähler des gesamten Hausverbrauchs. Gesetzt: Eigenverbrauch = Hausverbrauch − Netzbezug. |
 | Strompreis / Einspeisevergütung (Festpreis) | Rückfallwert in ct/kWh. |
 | Strompreis-Entität / Vergütungs-Entität | Eigene Preise als `sensor`, `input_number` oder `number`, z. B. Tibber (optional). Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh. |
 | Eigene Preise gelten ab | Ab diesem Tag gelten deine eigenen Preise. Leer = ab Installation der Integration. |
@@ -29,9 +30,12 @@ Alle Werte sind später unter *Konfigurieren* änderbar. Änderungen an Preisen 
 Pro Stunde:
 
 ```
-Eigenverbrauch = PV − Einspeisung − Batterieladung + Batterieentladung
+Eigenverbrauch = Hausverbrauch − Netzbezug                                  (mit Hausverbrauch-Sensor)
+Eigenverbrauch = PV − Einspeisung − Batterieladung + Batterieentladung    (ohne, aus dem Energie-Dashboard)
 Ersparnis      = Eigenverbrauch × Strompreis + Einspeisung × Vergütung
 ```
+
+Die Variante mit Hausverbrauch ist unabhängig davon, ob der PV-Zähler DC oder AC misst. Fehlende Zählerwerte: Fehlt der PV-Wert einer Stunde (z. B. Wechselrichter nachts offline), gilt PV = 0 und der Eigenverbrauch wird nicht negativ. Fehlt Hausverbrauch oder Netzbezug, wird nur die Einspeisung gewertet. Die Stunden je Fall stehen im Attribut `preisquellen_stunden` (`self_pv`, `self_pv_missing`, `self_house`, `self_missing_rows`).
 
 Welcher Preis gilt:
 

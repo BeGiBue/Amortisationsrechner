@@ -85,6 +85,8 @@ async def _setup(
     _import_sum(hass, "sensor.grid_out", "kWh", "energy", 0.4, start)
     _import_sum(hass, "sensor.grid_cost", "EUR", None, 0.15, start)
     _import_sum(hass, "sensor.grid_comp", "EUR", None, 0.032, start)
+    # Hausverbrauch in Wh, damit auch die Umrechnung geprüft wird (1,1 kWh/h)
+    _import_sum(hass, "sensor.house", "Wh", "energy", 1100.0, start)
     _import_mean(hass, "sensor.tibber", "ct/kWh", 25.0, start)
     hass.states.async_set("sensor.tibber", "25", {"unit_of_measurement": "ct/kWh"})
     await async_wait_recording_done(hass)
@@ -208,3 +210,12 @@ async def test_feed_in_from_date(ha, hass: HomeAssistant) -> None:
     await _setup(hass, LEGACY, {"feed_in_from": tomorrow})
     expected = 50 + HOURS * 0.6 * 0.30
     assert float(_value(hass, "savings_total").state) == pytest.approx(expected, abs=0.01)
+
+
+async def test_house_consumption_mode(ha, hass: HomeAssistant) -> None:
+    """Hausverbrauch (Wh) − Netzbezug = 1,1 − 0,5 = 0,6 kWh, wie die PV-Formel."""
+    entry = await _setup(hass, LEGACY, {"house_consumption_entity": "sensor.house"})
+    total = _value(hass, "savings_total")
+    assert float(total.state) == pytest.approx(50 + HOURS * PER_HOUR_DASHBOARD, abs=0.01)
+    assert total.attributes["preisquellen_stunden"]["self_house"] >= HOURS
+    assert entry.options["house_consumption_entity"] == "sensor.house"

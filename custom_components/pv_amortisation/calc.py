@@ -25,18 +25,36 @@ class HourData:
     # Eigene Preis-Sensoren (€/kWh, bereits umgerechnet)
     sensor_import_price: float | None = None
     sensor_export_price: float | None = None
+    # Welche Zähler für diese Stunde eine Statistik-Zeile haben
+    has_pv: bool = False
+    has_import: bool = False
+    # Hausverbrauch (kWh); None = Modus "PV-Formel" bzw. Zeile fehlt
+    house: float | None = None
+    house_mode: bool = False
+
+    def self_consumption_checked(self) -> tuple[float, str]:
+        """Selbst genutzter Strom (kWh) und wie er ermittelt wurde.
+
+        Netzgeladener Batteriestrom hebt sich in beiden Formeln über die
+        Stunden auf; deshalb wird bei vollständigen Daten bewusst nicht auf 0
+        begrenzt. Fehlt eine Zeile, wird vorsichtig gerechnet.
+        """
+        if self.house_mode:
+            if self.house is None or not self.has_import:
+                return 0.0, "self_missing_rows"  # unbekannt -> nur Einspeisung werten
+            return self.house - self.grid_import, "self_house"
+        value = (
+            self.pv - self.grid_export - self.battery_charge + self.battery_discharge
+        )
+        if not self.has_pv:
+            # Kein PV-Wert (z. B. Wechselrichter nachts offline): PV = 0 annehmen,
+            # aber nie negativ werden lassen.
+            return max(0.0, value), "self_pv_missing"
+        return value, "self_pv"
 
     @property
     def self_consumption(self) -> float:
-        """Selbst genutzter PV-Strom.
-
-        Netzgeladener Batteriestrom hebt sich über Laden (-) und Entladen (+)
-        auf; Batterieverluste fallen heraus. Bewusst nicht pro Stunde auf 0
-        begrenzt, sonst würde nächtliches Netzladen später doppelt zählen.
-        """
-        return (
-            self.pv - self.grid_export - self.battery_charge + self.battery_discharge
-        )
+        return self.self_consumption_checked()[0]
 
 
 @dataclass
@@ -112,7 +130,9 @@ def hour_savings(h: HourData, cfg: PriceSettings, st: PriceState) -> float:
     if cfg.feed_in_from is not None and h.start < cfg.feed_in_from:
         ep = 0.0  # Einspeisung vor Beginn der Vergütung bringt nichts
         st.count("export_before_feed_in")
-    return h.self_consumption * ip + h.grid_export * ep
+    self_kwh, how = h.self_consumption_checked()
+    st.count(how)
+    return self_kwh * ip + h.grid_export * ep
 
 
 def convert_price(value: float, unit: str | None) -> float:

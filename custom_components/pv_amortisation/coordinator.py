@@ -39,6 +39,7 @@ from .const import (
     CONF_PRICE_EXPORT_ENTITY,
     CONF_PRICE_FROM,
     CONF_FEED_IN_FROM,
+    CONF_HOUSE_ENTITY,
     CONF_PRICE_IMPORT,
     CONF_PRICE_IMPORT_ENTITY,
     CONF_START_SAVINGS,
@@ -349,12 +350,13 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         start = dt_util.utc_from_timestamp(start_ts)
         end = dt_util.utc_from_timestamp(end_ts)
 
+        house_entity = self.conf.get(CONF_HOUSE_ENTITY)
         energy = await instance.async_add_executor_job(
             statistics_during_period,
             self.hass,
             start,
             end,
-            stats.energy_ids,
+            stats.energy_ids | ({house_entity} if house_entity else set()),
             "hour",
             {"energy": UnitOfEnergy.KILO_WATT_HOUR},
             {"change"},
@@ -389,7 +391,9 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
 
         for sid in stats.solar:
             for ts, v in series(energy, sid).items():
-                hour(ts).pv += v
+                h = hour(ts)
+                h.pv += v
+                h.has_pv = True
         for sid in stats.battery_charge:
             for ts, v in series(energy, sid).items():
                 hour(ts).battery_charge += v
@@ -403,6 +407,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             for ts, v in kwh.items():
                 h = hour(ts)
                 h.grid_import += v
+                h.has_import = True
                 if ts in cost:
                     h.cost = (h.cost or 0.0) + cost[ts]
                     h.cost_kwh += v
@@ -415,6 +420,16 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                 if ts in comp:
                     h.compensation = (h.compensation or 0.0) + comp[ts]
                     h.compensation_kwh += v
+
+        if house_entity:
+            house = series(energy, house_entity)
+            for ts, h in hours.items():
+                h.house_mode = True
+                h.house = house.get(ts)
+            for ts, v in house.items():  # Stunden nur mit Hausverbrauch
+                h = hour(ts)
+                h.house_mode = True
+                h.house = v
 
         # Eigene Preis-Entitäten: Stundenmittel aus der Langzeitstatistik,
         # sonst Zustandsverlauf (z. B. input_number), sonst bleibt None -> Festpreis.

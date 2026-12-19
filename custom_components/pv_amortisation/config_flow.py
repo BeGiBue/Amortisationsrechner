@@ -17,6 +17,7 @@ from .const import (
     CONF_PRICE_EXPORT_ENTITY,
     CONF_PRICE_FROM,
     CONF_FEED_IN_FROM,
+    CONF_HOUSE_ENTITY,
     CONF_PRICE_IMPORT,
     CONF_PRICE_IMPORT_ENTITY,
     CONF_START_SAVINGS,
@@ -46,12 +47,16 @@ _SENSOR = selector.EntitySelector(
     selector.EntitySelectorConfig(domain=["sensor", "input_number", "number"])
 )
 _DATE = selector.DateSelector()
+_ENERGY = selector.EntitySelector(
+    selector.EntitySelectorConfig(domain="sensor", device_class="energy")
+)
 
 SCHEMA = vol.Schema(
     {
         vol.Required(CONF_INVESTMENT): _euro(1),
         vol.Optional(CONF_COMMISSIONING_DATE): _DATE,
         vol.Optional(CONF_START_SAVINGS, default=0): _euro(),
+        vol.Optional(CONF_HOUSE_ENTITY): _ENERGY,
         vol.Required(CONF_PRICE_IMPORT): _price(),
         vol.Required(CONF_PRICE_EXPORT): _price(),
         vol.Optional(CONF_PRICE_IMPORT_ENTITY): _SENSOR,

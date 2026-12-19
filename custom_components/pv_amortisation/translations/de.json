@@ -13,7 +13,8 @@
           "price_import_entity": "Strompreis-Entität (optional)",
           "price_export_entity": "Einspeisevergütungs-Entität (optional)",
           "price_from": "Eigene Preise gelten ab",
-          "feed_in_from": "Einspeisevergütung ab"
+          "feed_in_from": "Einspeisevergütung ab",
+          "house_consumption_entity": "Hausverbrauch-Sensor (optional)"
         },
         "data_description": {
           "investment": "Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen.",
@@ -24,7 +25,8 @@
           "price_import_entity": "Sensor oder input_number. Hat ab dem Datum unten immer Vorrang. Vergangene Stunden kommen aus der Langzeitstatistik oder dem Zustandsverlauf. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
           "price_export_entity": "Wie bei der Strompreis-Entität.",
           "price_from": "Davor werden die Kosten aus dem Energie-Dashboard verwendet. Leer = ab Installation der Integration. Änderung rechnet alles neu.",
-          "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Dashboard, Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung."
+          "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Dashboard, Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung.",
+          "house_consumption_entity": "kWh-Zähler des gesamten Hausverbrauchs. Gesetzt: Eigenverbrauch = Hausverbrauch − Netzbezug (unabhängig davon, ob der PV-Zähler DC oder AC misst). Leer: PV − Einspeisung − Batterieladung + Batterieentladung aus dem Energie-Dashboard."
         }
       }
     },
@@ -48,7 +50,8 @@
           "price_import_entity": "Strompreis-Entität (optional)",
           "price_export_entity": "Einspeisevergütungs-Entität (optional)",
           "price_from": "Eigene Preise gelten ab",
-          "feed_in_from": "Einspeisevergütung ab"
+          "feed_in_from": "Einspeisevergütung ab",
+          "house_consumption_entity": "Hausverbrauch-Sensor (optional)"
         },
         "data_description": {
           "investment": "Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen.",
@@ -59,7 +62,8 @@
           "price_import_entity": "Sensor oder input_number. Hat ab dem Datum unten immer Vorrang. Vergangene Stunden kommen aus der Langzeitstatistik oder dem Zustandsverlauf. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
           "price_export_entity": "Wie bei der Strompreis-Entität.",
           "price_from": "Davor werden die Kosten aus dem Energie-Dashboard verwendet. Leer = ab Installation der Integration. Änderung rechnet alles neu.",
-          "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Dashboard, Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung."
+          "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Dashboard, Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung.",
+          "house_consumption_entity": "kWh-Zähler des gesamten Hausverbrauchs. Gesetzt: Eigenverbrauch = Hausverbrauch − Netzbezug (unabhängig davon, ob der PV-Zähler DC oder AC misst). Leer: PV − Einspeisung − Batterieladung + Batterieentladung aus dem Energie-Dashboard."
         }
       }
     }

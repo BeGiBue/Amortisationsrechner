@@ -18,6 +18,7 @@ CONF_PRICE_IMPORT_ENTITY = "price_import_entity"
 CONF_PRICE_EXPORT_ENTITY = "price_export_entity"
 CONF_PRICE_FROM = "price_from"
 CONF_FEED_IN_FROM = "feed_in_from"
+CONF_HOUSE_ENTITY = "house_consumption_entity"
 
 # Optionen, die die stündliche Rechnung verändern -> bei Änderung neu rechnen.
 RECALC_KEYS = (
@@ -28,6 +29,7 @@ RECALC_KEYS = (
     CONF_PRICE_EXPORT_ENTITY,
     CONF_PRICE_FROM,
     CONF_FEED_IN_FROM,
+    CONF_HOUSE_ENTITY,
 )
 
 # Größe der Abfrage-Blöcke bei einer kompletten Neuberechnung.
