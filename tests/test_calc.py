@@ -5,6 +5,8 @@ import importlib.util
 from pathlib import Path
 import sys
 
+import pytest
+
 _spec = importlib.util.spec_from_file_location(
     "calc",
     Path(__file__).parents[1] / "custom_components" / "pv_amortisation" / "calc.py",
@@ -86,3 +88,14 @@ def test_payback_already_reached():
     daily = {"2026-01-01": 600.0, "2026-02-01": 500.0}
     d = calc.payback_date(daily, 0, 1000, date(2026, 12, 19))
     assert d == date(2026, 2, 1)
+
+
+def test_no_feed_in_before_start_date():
+    cfg = calc.PriceSettings(fixed_import=0.30, fixed_export=0.08,
+                             own_prices_from=0.0, feed_in_from=7200.0)
+    st = calc.PriceState()
+    before = H(start=0, pv=2, grid_export=1)       # 1 kWh Eigenverbrauch, 1 kWh Einspeisung
+    after = H(start=7200, pv=2, grid_export=1)
+    assert calc.hour_savings(before, cfg, st) == pytest.approx(0.30)
+    assert calc.hour_savings(after, cfg, st) == pytest.approx(0.38)
+    assert st.source_counts["export_before_feed_in"] == 1

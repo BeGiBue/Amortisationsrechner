@@ -46,6 +46,7 @@ class PriceSettings:
     fixed_import: float
     fixed_export: float
     own_prices_from: float  # UTC-Timestamp, ab dem eigene Preise gelten
+    feed_in_from: float | None = None  # vorher keine Einspeisevergütung
 
 
 @dataclass
@@ -108,6 +109,9 @@ def hour_prices(h: HourData, cfg: PriceSettings, st: PriceState) -> tuple[float,
 def hour_savings(h: HourData, cfg: PriceSettings, st: PriceState) -> float:
     """Ersparnis einer Stunde in €."""
     ip, ep = hour_prices(h, cfg, st)
+    if cfg.feed_in_from is not None and h.start < cfg.feed_in_from:
+        ep = 0.0  # Einspeisung vor Beginn der Vergütung bringt nichts
+        st.count("export_before_feed_in")
     return h.self_consumption * ip + h.grid_export * ep
 
 

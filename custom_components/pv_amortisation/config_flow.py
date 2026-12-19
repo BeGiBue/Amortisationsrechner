@@ -16,6 +16,7 @@ from .const import (
     CONF_PRICE_EXPORT,
     CONF_PRICE_EXPORT_ENTITY,
     CONF_PRICE_FROM,
+    CONF_FEED_IN_FROM,
     CONF_PRICE_IMPORT,
     CONF_PRICE_IMPORT_ENTITY,
     CONF_START_SAVINGS,
@@ -56,6 +57,7 @@ SCHEMA = vol.Schema(
         vol.Optional(CONF_PRICE_IMPORT_ENTITY): _SENSOR,
         vol.Optional(CONF_PRICE_EXPORT_ENTITY): _SENSOR,
         vol.Optional(CONF_PRICE_FROM): _DATE,
+        vol.Optional(CONF_FEED_IN_FROM): _DATE,
     }
 )
 

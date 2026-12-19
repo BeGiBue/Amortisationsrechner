@@ -38,6 +38,7 @@ from .const import (
     CONF_PRICE_EXPORT,
     CONF_PRICE_EXPORT_ENTITY,
     CONF_PRICE_FROM,
+    CONF_FEED_IN_FROM,
     CONF_PRICE_IMPORT,
     CONF_PRICE_IMPORT_ENTITY,
     CONF_START_SAVINGS,
@@ -227,6 +228,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             fixed_import=float(self.conf.get(CONF_PRICE_IMPORT) or 0) / 100,
             fixed_export=float(self.conf.get(CONF_PRICE_EXPORT) or 0) / 100,
             own_prices_from=self.own_prices_from,
+            feed_in_from=_local_midnight_ts(self.conf.get(CONF_FEED_IN_FROM)),
         )
         pstate = PriceState(
             self._state["last_import_price"],

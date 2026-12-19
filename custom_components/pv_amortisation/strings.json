@@ -12,7 +12,8 @@
           "price_export": "Feed-in tariff (fixed)",
           "price_import_entity": "Electricity price entity (optional)",
           "price_export_entity": "Feed-in tariff entity (optional)",
-          "price_from": "Own prices apply from"
+          "price_from": "Own prices apply from",
+          "feed_in_from": "Feed-in tariff from"
         },
         "data_description": {
           "investment": "Total cost incl. battery. Increase it for extensions.",
@@ -22,7 +23,8 @@
           "price_export": "In ct/kWh. Same rules as the electricity price.",
           "price_import_entity": "Sensor or input_number. Always takes priority from the date below. Past hours come from long-term statistics or the state history. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh.",
           "price_export_entity": "Same as the electricity price entity.",
-          "price_from": "Before this, energy dashboard costs are used. Empty = from installing the integration. Changing it recalculates everything."
+          "price_from": "Before this, energy dashboard costs are used. Empty = from installing the integration. Changing it recalculates everything.",
+          "feed_in_from": "Before this day, exported energy is valued at 0, whatever the dashboard, entity or fixed price say (e.g. until grid registration). Empty = always paid."
         }
       }
     },
@@ -45,7 +47,8 @@
           "price_export": "Feed-in tariff (fixed)",
           "price_import_entity": "Electricity price entity (optional)",
           "price_export_entity": "Feed-in tariff entity (optional)",
-          "price_from": "Own prices apply from"
+          "price_from": "Own prices apply from",
+          "feed_in_from": "Feed-in tariff from"
         },
         "data_description": {
           "investment": "Total cost incl. battery. Increase it for extensions.",
@@ -55,7 +58,8 @@
           "price_export": "In ct/kWh. Same rules as the electricity price.",
           "price_import_entity": "Sensor or input_number. Always takes priority from the date below. Past hours come from long-term statistics or the state history. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh.",
           "price_export_entity": "Same as the electricity price entity.",
-          "price_from": "Before this, energy dashboard costs are used. Empty = from installing the integration. Changing it recalculates everything."
+          "price_from": "Before this, energy dashboard costs are used. Empty = from installing the integration. Changing it recalculates everything.",
+          "feed_in_from": "Before this day, exported energy is valued at 0, whatever the dashboard, entity or fixed price say (e.g. until grid registration). Empty = always paid."
         }
       }
     }

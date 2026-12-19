@@ -200,3 +200,11 @@ async def test_config_flow_creates_entry(ha, hass: HomeAssistant) -> None:
     })
     assert result["type"] == "create_entry"
     await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_feed_in_from_date(ha, hass: HomeAssistant) -> None:
+    """Einspeisevergütung erst ab einem Tag in der Zukunft -> keine Vergütung."""
+    tomorrow = (dt_util.now() + timedelta(days=1)).date().isoformat()
+    await _setup(hass, LEGACY, {"feed_in_from": tomorrow})
+    expected = 50 + HOURS * 0.6 * 0.30
+    assert float(_value(hass, "savings_total").state) == pytest.approx(expected, abs=0.01)
