@@ -10,18 +10,18 @@
           "start_savings": "Ersparnis vor Statistikbeginn",
           "price_import": "Strompreis (Festpreis)",
           "price_export": "Einspeisevergütung (Festpreis)",
-          "price_import_entity": "Strompreis-Sensor (optional)",
-          "price_export_entity": "Einspeisevergütungs-Sensor (optional)",
+          "price_import_entity": "Strompreis-Entität (optional)",
+          "price_export_entity": "Einspeisevergütungs-Entität (optional)",
           "price_from": "Eigene Preise gelten ab"
         },
         "data_description": {
           "investment": "Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen.",
           "commissioning_date": "Statistik vor diesem Tag wird ignoriert.",
           "start_savings": "Ersparnis aus der Zeit, bevor Home Assistant Daten hatte (z. B. aus der Wechselrichter-App).",
-          "price_import": "Gilt ab dem Datum unten, wenn kein Sensor da ist, und vorher für Stunden ohne Dashboard-Kosten.",
-          "price_export": "Wie beim Strompreis.",
-          "price_import_entity": "Hat ab dem Datum unten immer Vorrang. Braucht state_class: measurement, damit auch vergangene Stunden zählen. €/kWh, ct/kWh oder €/MWh.",
-          "price_export_entity": "Wie beim Strompreis-Sensor.",
+          "price_import": "In ct/kWh. Gilt ab dem Datum unten, wenn die Entität keinen Wert hat, und vorher für Stunden ohne Dashboard-Kosten.",
+          "price_export": "In ct/kWh. Regeln wie beim Strompreis.",
+          "price_import_entity": "Sensor oder input_number. Hat ab dem Datum unten immer Vorrang. Vergangene Stunden kommen aus der Langzeitstatistik oder dem Zustandsverlauf. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
+          "price_export_entity": "Wie bei der Strompreis-Entität.",
           "price_from": "Davor werden die Kosten aus dem Energie-Dashboard verwendet. Leer = ab Installation der Integration. Änderung rechnet alles neu."
         }
       }
@@ -43,18 +43,18 @@
           "start_savings": "Ersparnis vor Statistikbeginn",
           "price_import": "Strompreis (Festpreis)",
           "price_export": "Einspeisevergütung (Festpreis)",
-          "price_import_entity": "Strompreis-Sensor (optional)",
-          "price_export_entity": "Einspeisevergütungs-Sensor (optional)",
+          "price_import_entity": "Strompreis-Entität (optional)",
+          "price_export_entity": "Einspeisevergütungs-Entität (optional)",
           "price_from": "Eigene Preise gelten ab"
         },
         "data_description": {
           "investment": "Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen.",
           "commissioning_date": "Statistik vor diesem Tag wird ignoriert.",
           "start_savings": "Ersparnis aus der Zeit, bevor Home Assistant Daten hatte (z. B. aus der Wechselrichter-App).",
-          "price_import": "Gilt ab dem Datum unten, wenn kein Sensor da ist, und vorher für Stunden ohne Dashboard-Kosten.",
-          "price_export": "Wie beim Strompreis.",
-          "price_import_entity": "Hat ab dem Datum unten immer Vorrang. Braucht state_class: measurement, damit auch vergangene Stunden zählen. €/kWh, ct/kWh oder €/MWh.",
-          "price_export_entity": "Wie beim Strompreis-Sensor.",
+          "price_import": "In ct/kWh. Gilt ab dem Datum unten, wenn die Entität keinen Wert hat, und vorher für Stunden ohne Dashboard-Kosten.",
+          "price_export": "In ct/kWh. Regeln wie beim Strompreis.",
+          "price_import_entity": "Sensor oder input_number. Hat ab dem Datum unten immer Vorrang. Vergangene Stunden kommen aus der Langzeitstatistik oder dem Zustandsverlauf. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
+          "price_export_entity": "Wie bei der Strompreis-Entität.",
           "price_from": "Davor werden die Kosten aus dem Energie-Dashboard verwendet. Leer = ab Installation der Integration. Änderung rechnet alles neu."
         }
       }

@@ -112,9 +112,13 @@ def hour_savings(h: HourData, cfg: PriceSettings, st: PriceState) -> float:
 
 
 def convert_price(value: float, unit: str | None) -> float:
-    """Rechnet einen Preis nach €/kWh um (ct/kWh, €/MWh, €/Wh)."""
+    """Rechnet einen Preis nach €/kWh um (ct/kWh, €/MWh, €/Wh).
+
+    Ohne Einheit: Werte ab 1 gelten als ct/kWh (kein realer Strompreis liegt
+    bei 1 €/kWh), kleinere als €/kWh.
+    """
     if not unit:
-        return value
+        return value / 100 if abs(value) >= 1 else value
     u = unit.lower().replace(" ", "")
     if "ct" in u or "cent" in u:
         value /= 100

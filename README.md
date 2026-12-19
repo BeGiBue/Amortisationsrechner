@@ -17,8 +17,8 @@ Voraussetzung: Im Energie-Dashboard ist eine PV-Anlage eingetragen (Netz und Bat
 | Anschaffungskosten | Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen. |
 | Inbetriebnahme | Statistik vor diesem Tag wird ignoriert (optional). |
 | Ersparnis vor Statistikbeginn | Ersparnis aus der Zeit, bevor HA Daten hatte, z. B. aus der Wechselrichter-App (optional). |
-| Strompreis / Einspeisevergütung (Festpreis) | Rückfallwert in €/kWh. |
-| Strompreis-Sensor / Vergütungs-Sensor | Eigene Preise, z. B. Tibber oder Template (optional). €/kWh, ct/kWh oder €/MWh. |
+| Strompreis / Einspeisevergütung (Festpreis) | Rückfallwert in ct/kWh. |
+| Strompreis-Entität / Vergütungs-Entität | Eigene Preise als `sensor`, `input_number` oder `number`, z. B. Tibber (optional). Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh. |
 | Eigene Preise gelten ab | Ab diesem Tag gelten deine eigenen Preise. Leer = ab Installation der Integration. |
 
 Alle Werte sind später unter *Konfigurieren* änderbar. Änderungen an Preisen oder Daten lösen eine komplette Neuberechnung aus.
@@ -34,10 +34,10 @@ Ersparnis      = Eigenverbrauch × Strompreis + Einspeisung × Vergütung
 
 Welcher Preis gilt:
 
-- **Ab „Eigene Preise gelten ab“**: Preis-Sensor (Stundenmittel aus der Langzeitstatistik) → Festpreis.
+- **Ab „Eigene Preise gelten ab“**: Preis-Entität (Stundenmittel aus der Langzeitstatistik, sonst Zustandsverlauf des Recorders) → Festpreis.
 - **Davor**: Kosten aus dem Energie-Dashboard (Kosten ÷ Netzbezug der Stunde) → zuletzt bekannter Dashboard-Preis → Festpreis.
 
-Damit ein Preis-Sensor auch für vergangene Stunden zählt, braucht er `state_class: measurement`. Ohne das wird für die Vergangenheit der Festpreis verwendet (Hinweis im Log).
+Hat die Entität keine Langzeitstatistik (z. B. `input_number`), wird ihr Zustandsverlauf genutzt. Der Recorder hebt den standardmäßig 10 Tage auf; für ältere Stunden gilt dann der Festpreis.
 
 **Prognose:** Restbetrag ÷ durchschnittliche Ersparnis pro Tag der letzten 365 Tage (bei jüngeren Anlagen: der bisherigen Laufzeit). Im ersten Jahr daher saisonal verzerrt.
 
@@ -56,7 +56,7 @@ Nicht berücksichtigt: Wartung, Versicherung, Degradation, Finanzierung.
 
 ## Funktionsweise
 
-Beim ersten Start wird die gesamte Statistik einmal ausgewertet (in Monatsblöcken), danach alle 30 Minuten nur die neu hinzugekommenen Stunden. Der Zwischenstand liegt in `.storage/pv_amortisation.<id>`.
+Beim ersten Start wird die gesamte Statistik einmal im Hintergrund ausgewertet (in Monatsblöcken); bis dahin sind die Sensoren „nicht verfügbar“. Danach werden alle 30 Minuten nur die neu hinzugekommenen Stunden. Der Zwischenstand liegt in `.storage/pv_amortisation.<id>`.
 
 Die Integration liest die Konfiguration des Energie-Dashboards über interne Home-Assistant-Funktionen. Ein HA-Update kann das ändern. Bei Fehlern bitte ein Issue mit Debug-Log öffnen.
 

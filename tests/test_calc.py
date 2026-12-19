@@ -67,6 +67,8 @@ def test_convert_price_units():
     assert calc.convert_price(30, "ct/kWh") == 0.30
     assert calc.convert_price(120, "EUR/MWh") == 0.12
     assert calc.convert_price(0.3, "€/kWh") == 0.3
+    assert calc.convert_price(28, None) == 0.28  # ohne Einheit, >= 1 -> ct
+    assert calc.convert_price(0.28, None) == 0.28
 
 
 def test_summary_and_forecast():

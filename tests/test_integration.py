@@ -70,8 +70,16 @@ def _import_mean(hass, stat_id, unit, value, start):
     async_import_statistics(hass, meta, rows)
 
 
-async def _setup(hass: HomeAssistant, grid: dict, options: dict) -> MockConfigEntry:
-    start = dt_util.utcnow().replace(minute=0, second=0, microsecond=0) - timedelta(hours=72)
+def _start():
+    return dt_util.utcnow().replace(minute=0, second=0, microsecond=0) - timedelta(hours=72)
+
+
+async def _setup(
+    hass: HomeAssistant, grid: dict, options: dict, version: int = 2, before=None
+) -> MockConfigEntry:
+    start = _start()
+    if before:
+        await before(start)
     _import_sum(hass, "sensor.pv", "kWh", "energy", 1.0, start)
     _import_sum(hass, "sensor.grid_in", "kWh", "energy", 0.5, start)
     _import_sum(hass, "sensor.grid_out", "kWh", "energy", 0.4, start)
@@ -86,13 +94,12 @@ async def _setup(hass: HomeAssistant, grid: dict, options: dict) -> MockConfigEn
         {"energy_sources": [{"type": "solar", "stat_energy_from": "sensor.pv"}, grid]}
     )
 
-    entry = MockConfigEntry(domain=DOMAIN, title="PV Amortisation", data={}, options={
-        "investment": 1000, "start_savings": 50,
-        "price_import": 0.40, "price_export": 0.08, **options,
-    })
+    entry = MockConfigEntry(domain=DOMAIN, title="PV Amortisation", data={}, version=version,
+                            options={"investment": 1000, "start_savings": 50,
+                                     "price_import": 40, "price_export": 8, **options})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     return entry
 
 
@@ -143,6 +150,53 @@ async def test_no_solar_in_dashboard(ha, hass: HomeAssistant) -> None:
     await async_get_manager(hass)
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {
-        "investment": 1000, "start_savings": 0, "price_import": 0.3, "price_export": 0.08,
+        "investment": 1000, "start_savings": 0, "price_import": 30, "price_export": 8,
     })
     assert result["errors"] == {"base": "no_solar"}
+
+
+async def test_input_number_from_state_history(ha, hass: HomeAssistant, freezer) -> None:
+    """input_number ohne Statistik: Preis kommt aus dem Zustandsverlauf."""
+    now = dt_util.utcnow()
+
+    async def history(start):
+        attrs = {"unit_of_measurement": "ct/kWh"}
+        freezer.move_to(start - timedelta(minutes=5))
+        hass.states.async_set("input_number.strompreis", "30", attrs)
+        freezer.move_to(start + timedelta(hours=24))
+        hass.states.async_set("input_number.strompreis", "20", attrs)
+        freezer.move_to(now)
+        await async_wait_recording_done(hass)
+
+    since = (dt_util.now() - timedelta(days=10)).date().isoformat()
+    await _setup(hass, LEGACY, {"price_import_entity": "input_number.strompreis",
+                                "price_from": since}, before=history)
+    # Stunde i (1..48) trägt Energie; Preis zur Stundenmitte: i<24 -> 30 ct, sonst 20 ct
+    expected = 50 + 23 * (0.6 * 0.30 + 0.032) + 25 * (0.6 * 0.20 + 0.032)
+    assert float(_value(hass, "savings_total").state) == pytest.approx(expected, abs=0.01)
+
+
+async def test_migration_v1_prices_to_cent(ha, hass: HomeAssistant) -> None:
+    """Alte Einträge mit €/kWh werden auf ct/kWh umgestellt."""
+    entry = await _setup(hass, LEGACY, {"price_import": 0.40, "price_export": 0.08}, version=1)
+    assert entry.version == 2
+    assert entry.options["price_import"] == pytest.approx(40)
+    assert entry.options["price_export"] == pytest.approx(8)
+    total = float(_value(hass, "savings_total").state)
+    assert total == pytest.approx(50 + HOURS * PER_HOUR_DASHBOARD, abs=0.01)
+
+
+async def test_config_flow_creates_entry(ha, hass: HomeAssistant) -> None:
+    """Einrichtung mit Werten wie im echten Dialog (ct/kWh, Datum)."""
+    manager = await async_get_manager(hass)
+    await manager.async_update(
+        {"energy_sources": [{"type": "solar", "stat_energy_from": "sensor.pv"}, LEGACY]}
+    )
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {
+        "investment": 16836, "commissioning_date": "2026-12-09", "start_savings": 0,
+        "price_import": 28, "price_export": 7,
+        "price_import_entity": "input_number.strompreis",
+    })
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done(wait_background_tasks=True)

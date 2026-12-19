@@ -22,5 +22,9 @@ async def async_setup_entry(
 class RecalculateButton(PVAmortisationEntity, ButtonEntity):
     _attr_entity_category = EntityCategory.CONFIG
 
+    @property
+    def available(self) -> bool:
+        return True
+
     async def async_press(self) -> None:
         await self.coordinator.async_recalculate()

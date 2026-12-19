@@ -35,13 +35,15 @@ def _euro(step: float = 0.01) -> selector.NumberSelector:
 def _price() -> selector.NumberSelector:
     return selector.NumberSelector(
         selector.NumberSelectorConfig(
-            min=-10, max=10, step="any",
-            mode=selector.NumberSelectorMode.BOX, unit_of_measurement="€/kWh",
+            min=0, max=200, step=0.01,
+            mode=selector.NumberSelectorMode.BOX, unit_of_measurement="ct/kWh",
         )
     )
 
 
-_SENSOR = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor"))
+_SENSOR = selector.EntitySelector(
+    selector.EntitySelectorConfig(domain=["sensor", "input_number", "number"])
+)
 _DATE = selector.DateSelector()
 
 SCHEMA = vol.Schema(
@@ -59,7 +61,7 @@ SCHEMA = vol.Schema(
 
 
 class PVAmortisationConfigFlow(ConfigFlow, domain=DOMAIN):
-    VERSION = 1
+    VERSION = 2  # 2: Festpreise in ct/kWh statt €/kWh
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if self._async_current_entries():

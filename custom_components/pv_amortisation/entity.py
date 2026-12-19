@@ -22,3 +22,8 @@ class PVAmortisationEntity(CoordinatorEntity[PVAmortisationCoordinator]):
             name="PV Amortisation",
             entry_type=DeviceEntryType.SERVICE,
         )
+
+    @property
+    def available(self) -> bool:
+        # Bis die Historie einmal durchgerechnet ist, keine Zwischenwerte zeigen.
+        return super().available and self.coordinator.ready

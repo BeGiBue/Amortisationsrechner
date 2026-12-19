@@ -10,18 +10,18 @@
           "start_savings": "Savings before statistics start",
           "price_import": "Electricity price (fixed)",
           "price_export": "Feed-in tariff (fixed)",
-          "price_import_entity": "Electricity price sensor (optional)",
-          "price_export_entity": "Feed-in tariff sensor (optional)",
+          "price_import_entity": "Electricity price entity (optional)",
+          "price_export_entity": "Feed-in tariff entity (optional)",
           "price_from": "Own prices apply from"
         },
         "data_description": {
           "investment": "Total cost incl. battery. Increase it for extensions.",
           "commissioning_date": "Statistics before this day are ignored.",
           "start_savings": "Savings from before Home Assistant had data (e.g. from the inverter app).",
-          "price_import": "Used from the date below when no sensor value exists, and before it for hours without dashboard costs.",
-          "price_export": "Same rules as the electricity price.",
-          "price_import_entity": "Always takes priority from the date below. Needs state_class: measurement for past hours. €/kWh, ct/kWh or €/MWh.",
-          "price_export_entity": "Same as the electricity price sensor.",
+          "price_import": "In ct/kWh. Used from the date below when the entity has no value, and before it for hours without dashboard costs.",
+          "price_export": "In ct/kWh. Same rules as the electricity price.",
+          "price_import_entity": "Sensor or input_number. Always takes priority from the date below. Past hours come from long-term statistics or the state history. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh.",
+          "price_export_entity": "Same as the electricity price entity.",
           "price_from": "Before this, energy dashboard costs are used. Empty = from installing the integration. Changing it recalculates everything."
         }
       }
@@ -43,18 +43,18 @@
           "start_savings": "Savings before statistics start",
           "price_import": "Electricity price (fixed)",
           "price_export": "Feed-in tariff (fixed)",
-          "price_import_entity": "Electricity price sensor (optional)",
-          "price_export_entity": "Feed-in tariff sensor (optional)",
+          "price_import_entity": "Electricity price entity (optional)",
+          "price_export_entity": "Feed-in tariff entity (optional)",
           "price_from": "Own prices apply from"
         },
         "data_description": {
           "investment": "Total cost incl. battery. Increase it for extensions.",
           "commissioning_date": "Statistics before this day are ignored.",
           "start_savings": "Savings from before Home Assistant had data (e.g. from the inverter app).",
-          "price_import": "Used from the date below when no sensor value exists, and before it for hours without dashboard costs.",
-          "price_export": "Same rules as the electricity price.",
-          "price_import_entity": "Always takes priority from the date below. Needs state_class: measurement for past hours. €/kWh, ct/kWh or €/MWh.",
-          "price_export_entity": "Same as the electricity price sensor.",
+          "price_import": "In ct/kWh. Used from the date below when the entity has no value, and before it for hours without dashboard costs.",
+          "price_export": "In ct/kWh. Same rules as the electricity price.",
+          "price_import_entity": "Sensor or input_number. Always takes priority from the date below. Past hours come from long-term statistics or the state history. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh.",
+          "price_export_entity": "Same as the electricity price entity.",
           "price_from": "Before this, energy dashboard costs are used. Empty = from installing the integration. Changing it recalculates everything."
         }
       }

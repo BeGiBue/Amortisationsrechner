@@ -6,6 +6,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
+from .const import CONF_PRICE_EXPORT, CONF_PRICE_IMPORT, DOMAIN, LOGGER
 from .coordinator import PVAmortisationCoordinator
 
 PLATFORMS = [Platform.SENSOR, Platform.BUTTON]
@@ -15,10 +16,27 @@ type PVAmortisationConfigEntry = ConfigEntry[PVAmortisationCoordinator]
 
 async def async_setup_entry(hass: HomeAssistant, entry: PVAmortisationConfigEntry) -> bool:
     coordinator = PVAmortisationCoordinator(hass, entry)
-    await coordinator.async_config_entry_first_refresh()
+    # Nur gespeicherten Stand laden. Die (evtl. lange) Berechnung der Historie
+    # läuft im Hintergrund, damit Einrichtung und HA-Start nicht warten müssen.
+    await coordinator.async_initialize()
     entry.runtime_data = coordinator
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_create_background_task(
+        hass, coordinator.async_refresh(), f"{DOMAIN}_initial_calculation"
+    )
+    return True
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """v1 -> v2: Festpreise von €/kWh nach ct/kWh."""
+    if entry.version == 1:
+        options = dict(entry.options)
+        for key in (CONF_PRICE_IMPORT, CONF_PRICE_EXPORT):
+            if options.get(key) is not None:
+                options[key] = round(float(options[key]) * 100, 4)
+        hass.config_entries.async_update_entry(entry, options=options, version=2)
+        LOGGER.info("PV Amortisation: Festpreise auf ct/kWh umgestellt")
     return True
 
 
