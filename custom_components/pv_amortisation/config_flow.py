@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from collections.abc import Callable
 from typing import Any
 
 import voluptuous as vol
@@ -10,10 +10,13 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
 from homeassistant.helpers import selector
+from homeassistant.util import dt as dt_util
 
+from . import components
 from .const import (
     CONF_COMMISSIONING_DATE,
     CONF_INVESTMENT,
+    CONF_PRICE_COMPONENTS,
     CONF_PRICE_CORRECTIONS,
     CONF_PRICE_EXPORT,
     CONF_PRICE_EXPORT_ENTITY,
@@ -25,6 +28,7 @@ from .const import (
     DOMAIN,
 )
 from .energy_source import async_get_energy_stats
+from .labels import component_label, correction_label, month_label
 
 
 def _euro(step: float = 0.01) -> selector.NumberSelector:
@@ -76,6 +80,45 @@ CORRECTION_SCHEMA = vol.Schema(
 )
 
 
+def _number(
+    minimum: float, maximum: float, unit: str, step: float = 0.01
+) -> selector.NumberSelector:
+    return selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=minimum, max=maximum, step=step,
+            mode=selector.NumberSelectorMode.BOX, unit_of_measurement=unit,
+        )
+    )
+
+
+SURCHARGE_SCHEMA = vol.Schema(
+    {
+        vol.Required("value"): _number(-100, 200, "ct/kWh", 0.001),
+        vol.Required("start"): _DATE,
+        vol.Optional("end"): _DATE,
+        vol.Optional("time_from"): selector.TimeSelector(),
+        vol.Optional("time_to"): selector.TimeSelector(),
+        vol.Optional("months"): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=[str(month) for month in range(1, 13)],
+                multiple=True, translation_key="month",
+            )
+        ),
+    }
+)
+VAT_SCHEMA = vol.Schema(
+    {vol.Required("value"): _number(0, 100, "%"), vol.Required("start"): _DATE}
+)
+DEDUCTION_SCHEMA = vol.Schema(
+    {vol.Required("value"): _number(0, 100, "ct/kWh", 0.001), vol.Required("start"): _DATE}
+)
+FEE_SCHEMA = vol.Schema(
+    {vol.Required("value"): _number(0, 1000, "€"), vol.Required("start"): _DATE}
+)
+# So viele zurückliegende Monate stehen für die Marktprämie zur Auswahl.
+PREMIUM_MONTHS = 60
+
+
 class PVAmortisationConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 2  # 2: Festpreise in ct/kWh statt €/kWh
 
@@ -104,7 +147,7 @@ class PVAmortisationConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class PVAmortisationOptionsFlow(OptionsFlow):
-    """Einstellungen ändern oder Preise für einen Zeitraum eintragen und löschen."""
+    """Einstellungen, Preise für einen Zeitraum, Aufschläge und Gebühren."""
 
     @property
     def _current(self) -> dict[str, Any]:
@@ -114,24 +157,34 @@ class PVAmortisationOptionsFlow(OptionsFlow):
     def _corrections(self) -> list[dict[str, Any]]:
         return list(self._current.get(CONF_PRICE_CORRECTIONS) or [])
 
-    def _save(self, corrections: list[dict[str, Any]]) -> ConfigFlowResult:
-        return self.async_create_entry(
-            data={**self._current, CONF_PRICE_CORRECTIONS: corrections}
-        )
+    @property
+    def _components(self) -> list[dict[str, Any]]:
+        return list(self._current.get(CONF_PRICE_COMPONENTS) or [])
+
+    @property
+    def _german(self) -> bool:
+        return self.hass.config.language.startswith("de")
+
+    def _save(self, key: str, items: list[dict[str, Any]]) -> ConfigFlowResult:
+        return self.async_create_entry(data={**self._current, key: items})
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         options = ["settings", "add_correction"]
         if self._corrections:
             options.append("remove_correction")
+        options.append("market_price")
         return self.async_show_menu(step_id="init", menu_options=options)
 
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         if user_input is not None:
-            if self._corrections:
-                user_input = {**user_input, CONF_PRICE_CORRECTIONS: self._corrections}
-            return self.async_create_entry(data=user_input)
+            lists = {
+                key: items
+                for key in (CONF_PRICE_CORRECTIONS, CONF_PRICE_COMPONENTS)
+                if (items := self._current.get(key))
+            }
+            return self.async_create_entry(data={**user_input, **lists})
         return self.async_show_form(
             step_id="settings",
             data_schema=self.add_suggested_values_to_schema(SCHEMA, self._current),
@@ -147,7 +200,9 @@ class PVAmortisationOptionsFlow(OptionsFlow):
             elif user_input["kind"] == "import" and user_input["price"] <= 0:
                 errors["price"] = "price_zero"
             else:
-                return self._save([*self._corrections, user_input])
+                return self._save(
+                    CONF_PRICE_CORRECTIONS, [*self._corrections, user_input]
+                )
         return self.async_show_form(
             step_id="add_correction",
             data_schema=self.add_suggested_values_to_schema(CORRECTION_SCHEMA, user_input or {}),
@@ -157,17 +212,27 @@ class PVAmortisationOptionsFlow(OptionsFlow):
     async def async_step_remove_correction(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        corrections = self._corrections
+        return self._remove(
+            "remove_correction", CONF_PRICE_CORRECTIONS, correction_label, user_input
+        )
+
+    def _remove(
+        self,
+        step_id: str,
+        key: str,
+        label: Callable[[dict[str, Any], bool], str],
+        user_input: dict[str, Any] | None,
+    ) -> ConfigFlowResult:
+        items = list(self._current.get(key) or [])
         if user_input is not None:
             remove = set(user_input["remove"])
-            return self._save([c for i, c in enumerate(corrections) if str(i) not in remove])
-        german = self.hass.config.language.startswith("de")
+            return self._save(key, [c for i, c in enumerate(items) if str(i) not in remove])
         options = [
-            selector.SelectOptionDict(value=str(i), label=_correction_label(c, german))
-            for i, c in enumerate(corrections)
+            selector.SelectOptionDict(value=str(i), label=label(c, self._german))
+            for i, c in enumerate(items)
         ]
         return self.async_show_form(
-            step_id="remove_correction",
+            step_id=step_id,
             data_schema=vol.Schema(
                 {
                     vol.Required("remove"): selector.SelectSelector(
@@ -177,13 +242,148 @@ class PVAmortisationOptionsFlow(OptionsFlow):
             ),
         )
 
+    # ------------------------------------------ Aufschläge, Marktprämie, Gebühren
 
-def _correction_label(item: dict[str, Any], german: bool) -> str:
-    """Z. B. "Strompreis 01.10.2026 bis 31.10.2026: 28,5 ct/kWh"."""
-    price = f"{item['price']:g}"
-    if not german:
-        name = "Electricity price" if item["kind"] == "import" else "Feed-in tariff"
-        return f"{name} {item['start']} to {item['end']}: {price} ct/kWh"
-    name = "Strompreis" if item["kind"] == "import" else "Einspeisevergütung"
-    start, end = (date.fromisoformat(item[k]).strftime("%d.%m.%Y") for k in ("start", "end"))
-    return f"{name} {start} bis {end}: {price.replace('.', ',')} ct/kWh"
+    async def async_step_market_price(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        options = [
+            components.IMPORT_SURCHARGE,
+            components.IMPORT_VAT,
+            components.EXPORT_PREMIUM,
+            components.EXPORT_DEDUCTION,
+            components.EXPORT_FEE,
+        ]
+        if self._open_surcharges:
+            options.insert(1, "end_surcharge")
+        if self._components:
+            options.append("remove_component")
+        return self.async_show_menu(step_id="market_price", menu_options=options)
+
+    def _add_component(
+        self,
+        kind: str,
+        schema: vol.Schema,
+        user_input: dict[str, Any] | None,
+        errors: dict[str, str] | None = None,
+    ) -> ConfigFlowResult:
+        if user_input is not None and not errors:
+            items = components.add_component(self._components, {"type": kind, **user_input})
+            return self._save(CONF_PRICE_COMPONENTS, items)
+        suggested = user_input or {"start": dt_util.now().date().isoformat()}
+        return self.async_show_form(
+            step_id=kind,
+            data_schema=self.add_suggested_values_to_schema(schema, suggested),
+            errors=errors or {},
+        )
+
+    async def async_step_import_surcharge(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if user_input.get("end") and user_input["end"] < user_input["start"]:
+                errors["end"] = "end_before_start"
+            if bool(user_input.get("time_from")) != bool(user_input.get("time_to")):
+                errors["time_to"] = "time_incomplete"
+        return self._add_component(
+            components.IMPORT_SURCHARGE, SURCHARGE_SCHEMA, user_input, errors
+        )
+
+    @property
+    def _open_surcharges(self) -> dict[str, dict[str, Any]]:
+        """Aufschläge ohne Ende, nach ihrer Stelle in der Liste."""
+        return {
+            str(i): item
+            for i, item in enumerate(self._components)
+            if item["type"] == components.IMPORT_SURCHARGE and not item.get("end")
+        }
+
+    async def async_step_end_surcharge(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Aufschlag zu einem Tag beenden, damit alte Stunden ihn behalten."""
+        surcharges = self._open_surcharges
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            end, chosen = user_input["end"], set(user_input["entries"])
+            if any(end < surcharges[key]["start"] for key in chosen):
+                errors["end"] = "end_before_start"
+            else:
+                return self._save(
+                    CONF_PRICE_COMPONENTS,
+                    [
+                        {**item, "end": end} if str(i) in chosen else item
+                        for i, item in enumerate(self._components)
+                    ],
+                )
+        schema = vol.Schema(
+            {
+                vol.Required("entries"): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            selector.SelectOptionDict(
+                                value=key, label=component_label(item, self._german)
+                            )
+                            for key, item in surcharges.items()
+                        ],
+                        multiple=True,
+                    )
+                ),
+                vol.Required("end"): _DATE,
+            }
+        )
+        return self.async_show_form(
+            step_id="end_surcharge",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input or {}),
+            errors=errors,
+        )
+
+    async def async_step_import_vat(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self._add_component(components.IMPORT_VAT, VAT_SCHEMA, user_input)
+
+    async def async_step_export_deduction(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self._add_component(components.EXPORT_DEDUCTION, DEDUCTION_SCHEMA, user_input)
+
+    async def async_step_export_fee(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self._add_component(components.EXPORT_FEE, FEE_SCHEMA, user_input)
+
+    async def async_step_export_premium(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        today = dt_util.now().date()
+        current = today.year * 12 + today.month - 1
+        months = [
+            f"{n // 12}-{n % 12 + 1:02d}" for n in range(current, current - PREMIUM_MONTHS, -1)
+        ]
+        schema = vol.Schema(
+            {
+                # Vorauswahl: der letzte abgeschlossene Monat
+                vol.Required("month", default=months[1]): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            selector.SelectOptionDict(
+                                value=month, label=month_label(month, self._german)
+                            )
+                            for month in months
+                        ],
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                ),
+                vol.Required("value"): _number(0, 100, "ct/kWh", 0.001),
+            }
+        )
+        return self._add_component(components.EXPORT_PREMIUM, schema, user_input)
+
+    async def async_step_remove_component(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self._remove(
+            "remove_component", CONF_PRICE_COMPONENTS, component_label, user_input
+        )

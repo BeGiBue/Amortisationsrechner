@@ -20,10 +20,17 @@ CONF_PRICE_FROM = "price_from"
 CONF_FEED_IN_FROM = "feed_in_from"
 # Liste von {"kind": "import"/"export", "start", "end": JJJJ-MM-TT, "price": ct/kWh}
 CONF_PRICE_CORRECTIONS = "price_corrections"
+# Aufschläge, Steuer, Marktprämie und Gebühren, Aufbau siehe components.py
+CONF_PRICE_COMPONENTS = "price_components"
 
 # Optionen, die auch vergangene Stunden verändern -> bei Änderung neu bewerten.
 # Festpreise und Preis-Entitäten kommen über ihre Zeitachsen dazu.
-REPRICE_KEYS = (CONF_COMMISSIONING_DATE, CONF_FEED_IN_FROM, CONF_PRICE_CORRECTIONS)
+REPRICE_KEYS = (
+    CONF_COMMISSIONING_DATE,
+    CONF_FEED_IN_FROM,
+    CONF_PRICE_CORRECTIONS,
+    CONF_PRICE_COMPONENTS,
+)
 
 # Größe der Abfrage-Blöcke bei einer kompletten Neuberechnung.
 CHUNK_DAYS = 31

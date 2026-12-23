@@ -42,6 +42,31 @@ Unter *Konfigurieren* → *Preis für einen Zeitraum eintragen* legst du für St
 
 Hast du dich nach dem Einrichten beim Festpreis vertippt, trage den richtigen auch für die Vergangenheit ein. Eine Änderung in den Einstellungen gilt nur ab jetzt.
 
+### Dynamischer Tarif und Direktvermarktung
+
+Liefert deine Preis-Entität schon den Endpreis (z. B. Tibber), brauchst du diesen Abschnitt nicht. Liefert sie den reinen Börsenpreis, ergänzt du den Rest unter *Konfigurieren* → *Börsenpreis: Aufschläge, Marktprämie, Gebühren*:
+
+| Eintrag | Wirkung |
+|---|---|
+| Bezug: Aufschlag | In ct/kWh inkl. Mehrwertsteuer, z. B. Netzentgelt, Umlagen, Stromsteuer. Auf Wunsch nur zu bestimmten Uhrzeiten oder in bestimmten Monaten, etwa für zeitvariable Netzentgelte. Mehrere passende Aufschläge werden addiert. |
+| Bezug: Mehrwertsteuer | In Prozent auf den Preis der Entität. |
+| Einspeisung: Marktprämie eines Monats | In ct/kWh aus deiner Abrechnung. Bis du sie einträgst, fehlt sie in der Ersparnis. |
+| Einspeisung: Abzug je kWh | Was der Direktvermarkter je kWh einbehält. |
+| Einspeisung: monatliche Gebühr | In €. Mindert die Ersparnis jeden Tag anteilig, auch ohne Einspeisung. |
+
+```
+Strompreis = Preis der Entität × (1 + Mehrwertsteuer) + Aufschläge
+Vergütung  = Preis der Entität + Marktprämie − Abzug
+```
+
+Die Einträge gelten nur für Stunden, in denen der Preis aus einer Preis-Entität kommt. Ausnahme ist die monatliche Gebühr, sie zählt immer. Festpreise und für einen Zeitraum eingetragene Preise sind Endpreise und bleiben unverändert. Den Grundpreis deines Stromtarifs trägst du nicht ein, weil du ihn auch ohne PV-Anlage zahlst.
+
+Beispiel: Der Börsenpreis ist 10 ct, die Mehrwertsteuer 19 %, die Aufschläge zusammen 15 ct. Selbst genutzter Strom spart dann 10 × 1,19 + 15 = 26,9 ct/kWh.
+
+Jeder Eintrag gilt ab dem Tag, den du angibst, auch rückwirkend. Mehrwertsteuer, Abzug und Gebühr gelten bis zum nächsten Eintrag derselben Art. Ändert sich ein Aufschlag, beende den alten über *Bezug: Aufschlag beenden* und lege den neuen ab dem nächsten Tag an. So behalten alte Stunden ihren Preis. Löschen wirkt dagegen auch auf die Vergangenheit.
+
+An der Börse gelten Viertelstundenpreise. Die Integration rechnet mit dem Mittel der Stunde, deshalb weicht das Ergebnis etwas von der Abrechnung ab.
+
 ## Rechnung
 
 Pro Stunde:
@@ -64,9 +89,11 @@ Fehlt in der Statistik eine Stunde, schreibt Home Assistant deren Energie der n�
 
 Kosten aus dem Energie-Dashboard nutzt die Integration nicht.
 
+Zum Preis der Entität kommen die Einträge aus „Dynamischer Tarif und Direktvermarktung“.
+
 Bei einem Sensor mit Langzeitstatistik (z. B. Tibber) zählt das Mittel der Stunde. Bei einer Entität ohne Statistik (z. B. `input_number`) gilt der letzte Wert der Stunde: Änderst du sie um 14:37 Uhr, rechnet die Integration ab 14 Uhr mit dem neuen Preis.
 
-Home Assistant hebt den Zustandsverlauf normalerweise nur 10 Tage auf. Deshalb merkt sich die Integration alle Preise der Entitäten.
+Home Assistant hebt den Zustandsverlauf normalerweise nur 10 Tage auf. Deshalb merkt sich die Integration alle Preise der Entitäten, ohne Aufschläge.
 
 Liefert eine Entität mehr als 200 ct/kWh, rechnet die Integration damit und zeigt unter Einstellungen → Reparaturen einen Hinweis.
 

@@ -43,7 +43,8 @@
         "menu_options": {
           "settings": "Einstellungen ändern",
           "add_correction": "Preis für einen Zeitraum eintragen",
-          "remove_correction": "Eingetragene Preise löschen"
+          "remove_correction": "Eingetragene Preise löschen",
+          "market_price": "Börsenpreis: Aufschläge, Marktprämie, Gebühren"
         }
       },
       "settings": {
@@ -93,11 +94,107 @@
         "data": {
           "remove": "Diese Einträge löschen"
         }
+      },
+      "market_price": {
+        "title": "Börsenpreis ergänzen",
+        "description": "Für dynamische Tarife und Direktvermarktung. Die Einträge gelten nur für Stunden, in denen der Preis aus einer Preis-Entität kommt, und werden zu deren Preis gerechnet. Liefert deine Entität schon den Endpreis, brauchst du hier nichts einzutragen.",
+        "menu_options": {
+          "import_surcharge": "Bezug: Aufschlag",
+          "import_vat": "Bezug: Mehrwertsteuer",
+          "export_premium": "Einspeisung: Marktprämie eines Monats",
+          "export_deduction": "Einspeisung: Abzug je kWh",
+          "export_fee": "Einspeisung: monatliche Gebühr",
+          "remove_component": "Einträge löschen",
+          "end_surcharge": "Bezug: Aufschlag beenden"
+        }
+      },
+      "import_surcharge": {
+        "title": "Aufschlag auf den Strompreis",
+        "description": "Zum Beispiel Netzentgelt, Umlagen, Stromsteuer und Aufschlag des Anbieters. Treffen mehrere Aufschläge auf eine Stunde zu, werden sie addiert. Den Grundpreis lass weg, du zahlst ihn auch ohne PV-Anlage. Ändert sich ein Aufschlag, beende den alten im Menü und lege danach den neuen ab dem nächsten Tag an.",
+        "data": {
+          "value": "Aufschlag",
+          "start": "Gilt ab",
+          "end": "Gilt bis (optional)",
+          "time_from": "Täglich von (optional)",
+          "time_to": "Täglich bis (optional)",
+          "months": "Nur in diesen Monaten (optional)"
+        },
+        "data_description": {
+          "value": "In ct/kWh inkl. Mehrwertsteuer. Für einen Abschlag trage einen negativen Wert ein.",
+          "start": "Erster Tag. Liegt er in der Vergangenheit, werden die Stunden seitdem neu bewertet.",
+          "end": "Letzter Tag. Leer = ohne Ende.",
+          "time_from": "Leer = den ganzen Tag. Für zeitvariable Netzentgelte.",
+          "time_to": "Darf auch nach Mitternacht liegen, z. B. von 22:00 bis 6:00 Uhr.",
+          "months": "Leer = das ganze Jahr."
+        }
+      },
+      "import_vat": {
+        "title": "Mehrwertsteuer auf den Strompreis",
+        "description": "Gilt für den Preis der Entität, zum Beispiel wenn sie den Börsenpreis ohne Steuer liefert. Aufschläge trägst du bereits mit Steuer ein. Ein neuer Eintrag löst den bisherigen ab seinem Beginn ab.",
+        "data": {
+          "value": "Mehrwertsteuer",
+          "start": "Gilt ab"
+        },
+        "data_description": {
+          "value": "In Prozent, in Deutschland 19. Mit 0 endet sie.",
+          "start": "Erster Tag. Liegt er in der Vergangenheit, werden die Stunden seitdem neu bewertet."
+        }
+      },
+      "export_premium": {
+        "title": "Marktprämie eines Monats",
+        "description": "Trage den Betrag aus deiner Abrechnung ein. Er kommt in diesem Monat zum Preis der Entität dazu. Ein neuer Eintrag für denselben Monat ersetzt den alten.",
+        "data": {
+          "month": "Monat",
+          "value": "Marktprämie"
+        },
+        "data_description": {
+          "value": "In ct/kWh."
+        }
+      },
+      "export_deduction": {
+        "title": "Abzug bei der Einspeisung",
+        "description": "Was der Direktvermarkter je kWh einbehält. Ein neuer Eintrag löst den bisherigen ab seinem Beginn ab.",
+        "data": {
+          "value": "Abzug",
+          "start": "Gilt ab"
+        },
+        "data_description": {
+          "value": "In ct/kWh. Mit 0 endet der Abzug.",
+          "start": "Erster Tag. Liegt er in der Vergangenheit, werden die Stunden seitdem neu bewertet."
+        }
+      },
+      "export_fee": {
+        "title": "Monatliche Gebühr der Direktvermarktung",
+        "description": "Kosten, die nur durch die Direktvermarktung entstehen. Sie mindern die Ersparnis jeden Tag anteilig, auch ohne Einspeisung und unabhängig von der Preis-Entität. Ein neuer Eintrag löst den bisherigen ab seinem Beginn ab.",
+        "data": {
+          "value": "Gebühr pro Monat",
+          "start": "Gilt ab"
+        },
+        "data_description": {
+          "value": "In €. Mit 0 endet die Gebühr.",
+          "start": "Erster Tag. Liegt er in der Vergangenheit, wird sie seitdem abgezogen."
+        }
+      },
+      "remove_component": {
+        "title": "Einträge löschen",
+        "description": "Gelöschte Einträge gelten auch für die Vergangenheit nicht mehr.",
+        "data": {
+          "remove": "Diese Einträge löschen"
+        }
+      },
+      "end_surcharge": {
+        "title": "Aufschlag beenden",
+        "description": "Bis zum letzten Tag gilt der Aufschlag weiter, danach nicht mehr.",
+        "data": {
+          "entries": "Diese Aufschläge beenden",
+          "end": "Letzter Tag"
+        }
       }
     },
     "error": {
       "end_before_start": "Das Ende liegt vor dem Beginn.",
-      "price_zero": "Der Strompreis muss größer als 0 sein."
+      "price_zero": "Der Strompreis muss größer als 0 sein.",
+      "time_incomplete": "Trage beide Uhrzeiten ein oder keine."
     }
   },
   "entity": {
@@ -165,6 +262,22 @@
       "options": {
         "import": "Strompreis",
         "export": "Einspeisevergütung"
+      }
+    },
+    "month": {
+      "options": {
+        "1": "Januar",
+        "2": "Februar",
+        "3": "März",
+        "4": "April",
+        "5": "Mai",
+        "6": "Juni",
+        "7": "Juli",
+        "8": "August",
+        "9": "September",
+        "10": "Oktober",
+        "11": "November",
+        "12": "Dezember"
       }
     }
   }
