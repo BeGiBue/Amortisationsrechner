@@ -14,7 +14,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from custom_components.pv_amortisation import components as pc
+from custom_components.pv_amortisation import calc, components as pc
 from custom_components.pv_amortisation.labels import component_label
 
 from .test_060 import _menu, _next_hours, _recent, _set_options
@@ -217,6 +217,37 @@ async def test_monthly_fee(ha, hass: HomeAssistant, freezer) -> None:
     await _set_options(hass, entry, commissioning_date=today.isoformat())
     fee = pc.PriceComponents(items).fees(today, today)[today.isoformat()]
     assert _total(hass) == pytest.approx(daily[today.isoformat()] - fee, abs=0.01)
+
+
+async def test_fee_is_not_deducted_twice_without_energy_file(
+    ha, hass: HomeAssistant, freezer
+) -> None:
+    fee = {"type": pc.EXPORT_FEE, "value": 30, "start": "2020-01-01"}
+    entry = await _market(hass, freezer, price_components=[fee])
+    coordinator = entry.runtime_data
+    before = _total(hass)
+    # Tage ohne Statistik, wie nach einer neuen Datenbank
+    daily, fees = coordinator._state["daily"], coordinator._state["fees"]
+    first = date.fromisoformat(min(daily))
+    for i in range(1, 4):
+        day = (first - timedelta(days=i)).isoformat()
+        daily[day], fees[day] = 4.0, 1.0
+    coordinator._ledger_store._closed = True
+    await coordinator._ledger_store._store.async_remove()
+    await coordinator._store.async_save(coordinator._state)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    per_day = [pc.PriceComponents([fee]).fees(d, d)[d.isoformat()]
+               for d in (first - timedelta(days=i) for i in range(1, 4))]
+    assert _total(hass) == pytest.approx(before + 3 * 5.0 - sum(per_day), abs=0.01)
+
+
+def test_payback_date_after_falling_below_costs() -> None:
+    today = date(2026, 12, 23)
+    daily = {"2026-12-20": 5.0, "2026-12-21": 6.0, "2026-12-22": -2.0, "2026-12-23": 0.0}
+    assert calc.payback_date(daily, 0, 10, today) > today
+    assert calc.payback_date({**daily, "2026-12-23": 2.0}, 0, 10, today) == date(2026, 12, 21)
+    assert calc.payback_date(daily, 10, 10, date(2026, 12, 23)) == date(2026, 12, 20)
 
 
 @pytest.mark.parametrize("zone", ["Europe/Berlin", "Asia/Kolkata"])

@@ -148,7 +148,7 @@
           "value": "Marktprämie"
         },
         "data_description": {
-          "value": "In ct/kWh. Steht dort nur ein Betrag in €, teile ihn durch die eingespeisten kWh des Monats und nimm das Ergebnis mal 100."
+          "value": "In ct/kWh. Am genauesten: Betrag der Marktprämie in € durch alle eingespeisten kWh des Monats teilen und mal 100 nehmen. Dann stimmt die Summe auch, wenn die Prämie für Stunden mit negativen Preisen entfällt."
         }
       },
       "export_deduction": {

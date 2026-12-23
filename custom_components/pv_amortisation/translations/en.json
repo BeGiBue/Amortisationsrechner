@@ -148,7 +148,7 @@
           "value": "Market premium"
         },
         "data_description": {
-          "value": "In ct/kWh. If it only shows an amount in €, divide it by the kWh exported in that month and multiply the result by 100."
+          "value": "In ct/kWh. Most accurate: divide the market premium in € by all kWh exported in that month and multiply by 100. The total is then also correct if no premium is paid for hours with negative prices."
         }
       },
       "export_deduction": {

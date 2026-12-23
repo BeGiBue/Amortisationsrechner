@@ -71,7 +71,7 @@ Jeder Eintrag gilt ab dem Tag, den du angibst, auch rückwirkend. Mehrwertsteuer
 
 1. Unter *Einstellungen ändern* den Sensor mit dem Börsenpreis als Vergütungs-Entität wählen und zugleich bei „Eigene Preise gelten ab“ den ersten Tag der Direktvermarktung eintragen. Davor gilt weiter deine bisherige Vergütung.
 2. Abzug und monatliche Gebühr ab diesem Tag eintragen.
-3. Nach jeder Abrechnung die Marktprämie des Monats eintragen. Steht dort nur ein Betrag in €, teile ihn durch die eingespeisten kWh und nimm das Ergebnis mal 100.
+3. Nach jeder Abrechnung die Marktprämie des Monats eintragen. Am genauesten: Teile den Betrag der Marktprämie in € durch alle eingespeisten kWh des Monats und nimm das Ergebnis mal 100. Dann stimmt die Summe auch, wenn die Prämie für Stunden mit negativen Preisen entfällt.
 
 #### Entität wechseln oder aussteigen
 

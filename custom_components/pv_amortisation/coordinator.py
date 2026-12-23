@@ -259,7 +259,11 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                     )
             elif self._state["daily"]:
                 # Update von 0.5: Tage behalten, für die es keine Statistik mehr gibt
-                self._ledger.legacy_daily = dict(self._state["daily"])
+                # (ohne die Gebühr, sie wird beim Bewerten erneut abgezogen)
+                fees = self._state.get("fees", {})
+                self._ledger.legacy_daily = {
+                    day: value + fees.get(day, 0.0) for day, value in self._state["daily"].items()
+                }
             stored = await self._price_store.async_load()
             if stored is not None:
                 self._load_prices(stored)
@@ -648,6 +652,10 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                     }
                 )
         assert self._ledger.until is not None
+        fees: dict[str, float] = {}
+        if first_day is not None:
+            key = first_day.isoformat()
+            fees = {d: v for d, v in self._state.get("fees", {}).items() if d < key}
         if daily:
             # Nicht für Tage vor den ersten Werten und nur bis zur letzten Stunde
             first_fee = max(first_day or date.min, date.fromisoformat(min(daily)))
@@ -656,6 +664,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             last = _local_time(self._ledger.until - HOUR).date()
             for day, fee in components.fees(first_fee, last).items():
                 daily[day] = daily.get(day, 0.0) - fee
+                fees[day] = fee
         keep_from = self._reread_day(self._ledger.until).isoformat()
         for day in [d for d in day_counts if d < keep_from]:
             for key, number in day_counts.pop(day).items():
@@ -664,6 +673,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             self._state["last_prices"] = final_prices(hours[-1], cfg)
         self._state.update(
             daily=daily,
+            fees=fees,
             source_counts=counts,
             day_counts=day_counts,
             high_prices=high_prices,

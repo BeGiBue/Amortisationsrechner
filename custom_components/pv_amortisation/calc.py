@@ -210,13 +210,17 @@ def payback_date(
     keys = sorted(daily)
 
     # Schon erreicht? Dann den Tag des Überschreitens liefern.
-    running = start_savings
-    if running >= investment:
-        return date.fromisoformat(keys[0]) if keys else today
-    for k in keys:
-        running += daily[k]
+    # Eine Gebühr kann die Summe später wieder unter die Kosten drücken, dann
+    # gilt erneut die Hochrechnung.
+    total = start_savings + sum(daily.values())
+    if total >= investment:
+        running = start_savings
         if running >= investment:
-            return date.fromisoformat(k)
+            return date.fromisoformat(keys[0]) if keys else today
+        for k in keys:
+            running += daily[k]
+            if running >= investment:
+                return date.fromisoformat(k)
 
     if not keys:
         return None
@@ -231,7 +235,7 @@ def payback_date(
     if days <= 0 or window_sum <= 0:
         return None
     per_day = window_sum / days
-    remaining = investment - running
+    remaining = investment - total
     try:
         return today + timedelta(days=math.ceil(remaining / per_day))
     except (OverflowError, ValueError):
@@ -292,6 +296,7 @@ def is_valid_state(stored: Any) -> bool:
         ("day_counts", lambda v: isinstance(v, dict) and all(is_number(n) for n in v.values())),
         ("high_prices", _is_high_price),
         ("meters_seen", is_timestamp),
+        ("fees", is_number),
         (
             "firsts",
             lambda v: isinstance(v, dict)
