@@ -8,7 +8,7 @@ Fehlerbehebungen. Installiere diese Version, bevor du auf Home Assistant 2027.1 
 - Bei sehr kleiner Ersparnis, etwa in den ersten Stunden einer neuen Anlage, lag das Amortisationsdatum hinter dem Jahr 9999. Dadurch fielen alle Sensoren aus, und nach einem Neustart ließ sich die Integration nicht mehr laden. „Amortisiert am“ zeigt in diesem Fall jetzt „unbekannt“, die anderen Sensoren arbeiten weiter.
 - Hat eine Preis-Entität ihre Einheit gewechselt, zum Beispiel von €/kWh auf ct/kWh, konnten ihre Preise viel zu hoch oder zu niedrig gelesen werden. Jetzt wird jeder Wert mit seiner eigenen Einheit umgerechnet. War das bei dir der Fall, drücke „Neu berechnen“. Das berichtigt die Stunden, die der Recorder noch gespeichert hat, normalerweise die letzten 10 Tage.
 - War die Einheit selbst falsch eingetragen (28 €/kWh statt 28 ct/kWh), gilt die Korrektur ab der Stunde, in der du sie änderst. Die Stunden davor behalten den falschen Preis.
-- Fehlt die Einheit einer Preis-Entität zeitweise, gilt die letzte bekannte.
+- Fehlt die Einheit einer Preis-Entität zeitweise, gilt nach „Neu berechnen“ die letzte bekannte. Im laufenden Betrieb können Preise in €/MWh oder unter 1 ct/kWh für diese Stunden noch falsch gelesen werden.
 - Nach einem Neustart rechnet die Integration erst, wenn Home Assistant vollständig gestartet ist.
 - Ungültige Preise wie `nan` überspringt die Integration. Es gilt der Preis davor.
 - Eine beschädigte Speicherdatei verhindert den Start nicht mehr. Die Integration rechnet dann neu und schreibt eine Warnung ins Protokoll. Gültige gemerkte Preise bleiben erhalten.
