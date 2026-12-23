@@ -77,7 +77,7 @@ Jeder Eintrag gilt ab dem Tag, den du angibst, auch rückwirkend. Mehrwertsteuer
 
 #### Entität wechseln oder aussteigen
 
-Wählst du eine andere Preis-Entität und hast schon Einträge, fragt die Integration, ob die neue den Börsenpreis oder schon den Endpreis liefert. Beim Endpreis rechnet sie nichts dazu. Hattest du vor dem Börsentarif eine Entität mit Endpreis, trage Steuer und Aufschläge erst ab dem ersten Tag des Börsentarifs ein. Für die Zeit mit der alten Entität bleibt alles, wie es war. Die Antwort kannst du im selben Menü unter *Börsenpreis oder Endpreis?* ändern. Das gilt dann auch für vergangene Stunden mit dieser Entität.
+Wählst du eine andere Preis-Entität und hast schon Einträge, fragt die Integration, ob die neue den Börsenpreis oder schon den Endpreis liefert. Beim Endpreis rechnet sie nichts dazu. Hattest du vor dem Börsentarif eine Entität mit Endpreis, trage Steuer und Aufschläge erst ab dem ersten Tag des Börsentarifs ein. Gib beim Wechsel auch diesen Tag bei „Eigene Preise gelten ab“ an. Für die Zeit mit der alten Entität bleibt alles, wie es war. Die Antwort kannst du im selben Menü unter *Börsenpreis oder Endpreis?* ändern. Das gilt dann auch für vergangene Stunden mit dieser Entität.
 
 Endet die Direktvermarktung, leere die Vergütungs-Entität oder wähle eine andere. Gilt noch eine monatliche Gebühr, fragt die Integration nach dem ersten Tag ohne Gebühr. Leerst du das Feld erst einige Tage nach dem Ende, trage die neue Vergütung für diese Tage als Zeitraum ein.
 
