@@ -15,10 +15,9 @@ calc = importlib.util.module_from_spec(_spec)
 sys.modules["calc"] = calc  # dataclasses brauchen das Modul in sys.modules
 _spec.loader.exec_module(calc)
 
-from functools import partial
 
 H = calc.HourData
-CFG = calc.PriceSettings(fixed_import=0.30, fixed_export=0.08, own_prices_from=1000.0)
+CFG = calc.PriceSettings(fixed_import=0.30, fixed_export=0.08)
 
 
 def test_self_consumption_with_battery():
@@ -32,21 +31,17 @@ def test_grid_charged_battery_cancels_out():
     assert night.self_consumption + morning.self_consumption == 0
 
 
-def test_before_date_only_fixed_prices():
+def test_without_entity_only_fixed_prices():
     st = calc.PriceState()
-    h = H(start=0, pv=2, grid_export=1, sensor_import_price=0.22, sensor_export_price=0.05)
+    h = H(start=0, pv=2, grid_export=1)
     assert calc.hour_prices(h, CFG, st) == (0.30, 0.08)
     assert st.source_counts == {"import_fixed": 1, "export_fixed": 1}
 
 
-def test_after_date_entity_wins():
+def test_entity_wins():
     st = calc.PriceState()
     h = H(start=2000, pv=1, sensor_import_price=0.22)
     assert calc.hour_prices(h, CFG, st) == (0.22, 0.08)  # kein Einspeise-Wert -> Festpreis
-
-
-def test_after_date_without_entity_value_uses_fixed():
-    assert calc.hour_prices(H(start=2000), CFG, calc.PriceState()) == (0.30, 0.08)
 
 
 def test_convert_price_units():
@@ -75,8 +70,7 @@ def test_payback_already_reached():
 
 
 def test_no_feed_in_before_start_date():
-    cfg = calc.PriceSettings(fixed_import=0.30, fixed_export=0.08,
-                             own_prices_from=0.0, feed_in_from=7200.0)
+    cfg = calc.PriceSettings(fixed_import=0.30, fixed_export=0.08, feed_in_from=7200.0)
     st = calc.PriceState()
     before = H(start=0, pv=2, grid_export=1)       # 1 kWh Eigenverbrauch, 1 kWh Einspeisung
     after = H(start=7200, pv=2, grid_export=1)

@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import bisect
-from bisect import bisect_right
+from bisect import bisect_right, insort
 from datetime import date, datetime, timedelta
 import hashlib
 import json
@@ -19,10 +18,8 @@ from homeassistant.components.recorder.statistics import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, UnitOfEnergy
 from homeassistant.core import HomeAssistant, State
-from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
-from homeassistant.util import slugify
 from homeassistant.util import dt as dt_util
 
 from .calc import (
@@ -30,19 +27,29 @@ from .calc import (
     PriceSettings,
     PriceState,
     Summary,
+    clean_hours,
     clean_price_memory,
+    clean_steps,
     convert_price,
+    corrected_price,
     hour_savings,
+    is_entity,
+    is_number,
     is_timestamp,
     is_valid_state,
     parse_number,
     resolve_entity_price,
+    set_step,
+    silent_meters,
+    step_value,
     summarize,
+    update_entity_steps,
 )
 from .const import (
     CHUNK_DAYS,
     CONF_COMMISSIONING_DATE,
     CONF_INVESTMENT,
+    CONF_PRICE_CORRECTIONS,
     CONF_PRICE_EXPORT,
     CONF_PRICE_EXPORT_ENTITY,
     CONF_PRICE_FROM,
@@ -51,14 +58,27 @@ from .const import (
     CONF_PRICE_IMPORT_ENTITY,
     CONF_START_SAVINGS,
     DOMAIN,
+    HIGH_PRICE,
     LOGGER,
-    RECALC_KEYS,
+    GRID_START_TOLERANCE,
+    REPRICE_KEYS,
+    REWIND_DAYS,
+    SAVE_EVERY_CHUNKS,
     STATS_DELAY_MINUTES,
     STORAGE_VERSION,
 )
+from . import hints
 from .energy_source import EnergyStats, async_get_energy_stats
+from .lazy_store import LazyStore
+from .ledger import Ledger
 
 HOUR = 3600
+
+# Preisart -> (Festpreis, Preis-Entität) in den Einstellungen
+PRICE_KINDS = {
+    "import": (CONF_PRICE_IMPORT, CONF_PRICE_IMPORT_ENTITY),
+    "export": (CONF_PRICE_EXPORT, CONF_PRICE_EXPORT_ENTITY),
+}
 
 
 def _ts(value: Any) -> float:
@@ -74,16 +94,25 @@ def _local_midnight_ts(value: str | None) -> float | None:
     return dt_util.start_of_local_day(date.fromisoformat(value)).timestamp()
 
 
-def async_delete_house_issues(hass: HomeAssistant, entry_id: str, keep: str | None) -> None:
-    """Löscht die Hinweise zum Hausverbrauch eines Eintrags, außer `keep`."""
-    prefix = f"house_statistics_{entry_id}"
-    for domain, issue_id in list(ir.async_get(hass).issues):
-        if domain == DOMAIN and issue_id.startswith(prefix) and issue_id != keep:
-            ir.async_delete_issue(hass, DOMAIN, issue_id)
-
-
 def _floor_hour(ts: float) -> float:
     return ts - (ts % HOUR)
+
+
+def _ceil_hour(ts: float) -> float:
+    return -_floor_hour(-ts)
+
+
+def _local_time(ts: float) -> datetime:
+    return dt_util.as_local(dt_util.utc_from_timestamp(ts))
+
+
+def _day(ts: float) -> str:
+    return _local_time(ts).date().isoformat()
+
+
+def _day_start(day: date) -> float:
+    """Erste volle Stunde eines Ortstags."""
+    return _ceil_hour(dt_util.start_of_local_day(day).timestamp())
 
 
 def _state_price(state: State, fallback_unit: str | None) -> float | None:
@@ -100,12 +129,14 @@ def _load_price_steps(
     start_ts: float,
     end_ts: float,
     fallback_unit: Any,
+    current: tuple[float, Any] | None = None,
 ) -> tuple[list[float], list[float]]:
     """Liest den Verlauf einer Preis-Entität (läuft im Recorder-Thread).
 
     Auch reine Attributänderungen: Eine berichtigte Einheit gilt ab ihrer Stunde.
     Fehlt die Einheit (zeitweise oder weil HA Attribute über 16 KB nicht
-    speichert), gilt die letzte bekannte, sonst `fallback_unit`.
+    speichert), gilt die letzte bekannte, sonst `fallback_unit`. `current` ist
+    Zeitpunkt und Einheit des aktuellen Zustands, der seine Attribute noch hat.
     """
     states = get_significant_states(
         hass,
@@ -123,12 +154,24 @@ def _load_price_steps(
         state = states.pop()  # verbrauchte Einträge samt Attributen freigeben
         if (number := parse_number(state.state)) is None:
             continue  # unavailable, unknown, nan
-        unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) or unit
+        updated = state.last_updated.timestamp()
+        unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) or (
+            current[1] if current and current[1] and updated >= current[0] else unit
+        )
         price = convert_price(number, unit)
         if not prices or prices[-1] != price:
-            times.append(state.last_updated.timestamp())
+            times.append(updated)
             prices.append(price)
     return times, prices
+
+
+def _series(rows: list[dict[str, Any]], key: str) -> dict[float, float]:
+    """Statistik-Zeilen als Stundenbeginn -> Wert, ohne ungültige Zahlen."""
+    return {
+        _ts(row["start"]): value
+        for row in rows
+        if (value := parse_number(row.get(key))) is not None
+    }
 
 
 def _value_at(steps: tuple[list[float], list[float]], ts: float) -> float | None:
@@ -154,15 +197,30 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
-        # Gemerkte Preise der Preis-Entitäten (€/kWh je Stundenbeginn). Eigene
-        # Datei, damit "Neu berechnen" sie nicht löscht.
-        self._price_store: Store[dict[str, Any]] = Store(
-            hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.prices", atomic_writes=True
+        # Eigenverbrauch und Einspeisung je Stunde, Grundlage der Rechnung
+        self._ledger = Ledger()
+        self._ledger_store = LazyStore(
+            hass, f"{DOMAIN}.{entry.entry_id}.energy", lambda: self._ledger.to_dict()
+        )
+        # Nach "Neu berechnen": neuer Stand, ersetzt den alten erst, wenn er fertig ist
+        self._draft: Ledger | None = None
+        # Gemerkte Preise der Preis-Entitäten (€/kWh je Stundenbeginn), ab wann
+        # welcher Festpreis und welche Entität gilt, letzte bekannte Einheiten.
+        self._price_store = LazyStore(
+            hass, f"{DOMAIN}.{entry.entry_id}.prices", self._price_data
         )
         self._prices_dirty = False
+        self._prices_urgent = False
+        self._fixed_steps: dict[str, list[list[Any]]] = {"import": [], "export": []}
+        self._entity_steps: dict[str, list[list[Any]]] = {"import": [], "export": []}
+        self._units: dict[str, str] = {}
+        self._known_price_from: str | None = None
+        self._created = dt_util.utcnow().timestamp()
+        self._closed = False
         self._lock = asyncio.Lock()
         self._state: dict[str, Any] | None = None
-        self._prices: dict[str, dict[str, float]] = {"import": {}, "export": {}}
+        # Preis-Entität -> Stundenbeginn -> Preis
+        self._prices: dict[str, dict[str, float]] = {}
 
     # ------------------------------------------------------------------ Konfig
 
@@ -171,91 +229,191 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         return {**self.config_entry.data, **self.config_entry.options}
 
     def _signature(self) -> str:
-        relevant = {k: self.conf.get(k) for k in RECALC_KEYS}
+        """Kennung aller Vorgaben, die auch vergangene Stunden bewerten."""
+        relevant = {k: self.conf.get(k) or None for k in REPRICE_KEYS}
+        relevant["fixed"] = self._fixed_steps
+        relevant["entities"] = self._entity_steps
+        relevant["time_zone"] = str(dt_util.get_default_time_zone())
         return hashlib.sha1(json.dumps(relevant, sort_keys=True).encode()).hexdigest()
-
-    @property
-    def own_prices_from(self) -> float:
-        """Ab wann eigene Preise gelten (Standard: Installation der Integration)."""
-        configured = _local_midnight_ts(self.conf.get(CONF_PRICE_FROM))
-        if configured is not None:
-            return configured
-        assert self._state is not None
-        return self._state["installed_at"]
 
     @property
     def ready(self) -> bool:
         """True, sobald die Historie einmal komplett berechnet wurde."""
-        if not self._state:
-            return False
-        if "complete" in self._state:
-            return bool(self._state["complete"])
-        return self._state.get("processed_until") is not None  # Stand vor 0.5
+        return bool(self._state and self._state.get("complete"))
 
     async def async_initialize(self) -> None:
         """Gespeicherten Stand laden, ohne zu rechnen (schneller Setup)."""
         async with self._lock:
             await self._async_load()
             assert self._state is not None
-            stored_prices = await self._price_store.async_load()
-            if stored_prices is not None:
-                self._prices, dropped = clean_price_memory(stored_prices)
+            stored = await self._ledger_store.async_load()
+            if stored is not None:
+                self._ledger, dropped = Ledger.from_dict(stored)
                 if dropped:
                     LOGGER.warning(
-                        "Preisdatei enthielt %s ungültige Einträge, sie werden ignoriert",
-                        dropped,
+                        "Datei mit den Stundenwerten enthielt %s ungültige Einträge, "
+                        "sie werden ignoriert", dropped,
                     )
-            uses_entities = bool(
-                self.conf.get(CONF_PRICE_IMPORT_ENTITY)
-                or self.conf.get(CONF_PRICE_EXPORT_ENTITY)
-            )
-            if self._state["signature"] != self._signature():
-                LOGGER.info("Preis-/Datumsoptionen geändert, rechne komplett neu")
-                self._reset()
-                await self._store.async_save(self._state)
-            elif "complete" not in self._state:
-                # Stand aus 0.4.0 oder älter: einmal neu rechnen, damit Werte aus
-                # dem alten Lückenschutz oder einer Doppelzählung verschwinden.
-                LOGGER.info("Rechenstand einer älteren Version, rechne einmal komplett neu")
-                self._reset()
-                await self._store.async_save(self._state)
-            elif stored_prices is None and uses_entities and self.ready:
-                # Erster Start mit Preisgedächtnis: einmal neu rechnen, damit die
-                # Preise aus dem noch vorhandenen Zustandsverlauf gemerkt werden.
-                LOGGER.info("Preisgedächtnis neu angelegt, rechne einmal komplett neu")
-                self._reset()
-                await self._store.async_save(self._state)
-            if stored_prices is None:
-                await self._price_store.async_save(self._prices)
-                self._prices_dirty = False
+            elif self._state["daily"]:
+                # Update von 0.5: Tage behalten, für die es keine Statistik mehr gibt
+                self._ledger.legacy_daily = dict(self._state["daily"])
+            stored = await self._price_store.async_load()
+            if stored is not None:
+                self._load_prices(stored)
+            if self._sync_price_settings() or stored is None:
+                await self._price_store.async_save()
+            if stored is None:
+                self._state["signature"] = ""  # Preise neu bestimmen und merken
         self.async_set_updated_data(self._summary())
+
+    async def async_close(self) -> None:
+        """Beim Entladen: offene Werte sichern, danach nichts mehr schreiben.
+
+        Sonst legt eine noch laufende Berechnung die Dateien nach dem Entfernen
+        der Integration neu an.
+        """
+        self._closed = True
+        if self._prices_dirty:
+            self._price_store.save_later()
+        await self._price_store.async_close()
+        await self._ledger_store.async_close()
+
+    # --------------------------------------------------------------- Preise
+
+    def _load_prices(self, stored: Any) -> None:
+        memory, dropped = clean_price_memory(stored)
+        if not isinstance(stored, dict):
+            stored = {}
+        for target, key, valid in (
+            (self._fixed_steps, "fixed", is_number),
+            (self._entity_steps, "entities", is_entity),
+        ):
+            source = stored.get(key)
+            for kind in PRICE_KINDS:
+                target[kind], invalid = clean_steps(
+                    source.get(kind) if isinstance(source, dict) else None, valid
+                )
+                dropped += invalid
+        # "import"/"export" gehören zur zuletzt gewählten Entität, wie in 0.5
+        other = stored.get("other")
+        self._prices = {
+            entity: clean_hours(hours)[0]
+            for entity, hours in (other.items() if isinstance(other, dict) else ())
+        }
+        for kind, (_, entity_key) in PRICE_KINDS.items():
+            steps = self._entity_steps[kind]
+            entity = steps[-1][1] if steps else self.conf.get(entity_key)
+            if entity:
+                self._prices.setdefault(entity, {}).update(memory[kind])
+        if dropped:
+            LOGGER.warning(
+                "Preisdatei enthielt %s ungültige Einträge, sie werden ignoriert", dropped
+            )
+        if isinstance(units := stored.get("units"), dict):
+            self._units = {k: v for k, v in units.items() if isinstance(v, str)}
+        self._known_price_from = stored.get("price_from")
+
+    def _price_data(self) -> dict[str, Any]:
+        self._prices_dirty = self._prices_urgent = False
+        current = {k: steps[-1][1] if steps else None for k, steps in self._entity_steps.items()}
+        return {
+            **{kind: self._prices.get(entity, {}) for kind, entity in current.items()},
+            "other": {e: h for e, h in self._prices.items() if h and e not in current.values()},
+            "fixed": self._fixed_steps,
+            "entities": self._entity_steps,
+            "units": self._units,
+            "price_from": self._known_price_from,
+        }
+
+    async def _async_save_state(self) -> None:
+        if not self._closed:
+            assert self._state is not None
+            await self._store.async_save(self._state)
+
+    def _sync_price_settings(self) -> bool:
+        """Übernimmt geänderte Festpreise und Preis-Entitäten in ihre Zeitachsen.
+
+        Sie gelten ab der laufenden Stunde, ältere Stunden behalten ihren Preis.
+        """
+        now_hour = _floor_hour(dt_util.utcnow().timestamp())
+        price_from = self.conf.get(CONF_PRICE_FROM) or None
+        from_changed = price_from != self._known_price_from
+        changed = from_changed
+        entities = {k: self.conf.get(keys[1]) or None for k, keys in PRICE_KINDS.items()}
+        # Ein neues Datum zusammen mit einer neuen Entität gilt nur für diese
+        replaced = {
+            kind
+            for kind, entity in entities.items()
+            if (steps := self._entity_steps[kind]) and entity and steps[-1][1] != entity
+        }
+        for kind, (fixed_key, _) in PRICE_KINDS.items():
+            # Eingabe in ct/kWh, gerechnet wird in €/kWh
+            fixed = round(float(self.conf.get(fixed_key) or 0) / 100, 6)
+            steps = self._fixed_steps[kind]
+            if not steps or steps[-1][1] != fixed:
+                self._fixed_steps[kind] = set_step(steps, now_hour if steps else 0, fixed)
+                changed = True
+
+            old = self._entity_steps[kind]
+            start = _local_midnight_ts(price_from)
+            if start is None and not old:
+                # Leer: ab Installation, bei einer später gewählten Entität ab jetzt
+                assert self._state is not None
+                start = self._state["installed_at"]
+            new = update_entity_steps(
+                old,
+                entities[kind],
+                now_hour,
+                start,
+                from_changed and (not replaced or kind in replaced),
+            )
+            if new != old:
+                self._entity_steps[kind], changed = new, True
+        self._known_price_from = price_from
+        return changed
+
+    @property
+    def own_prices_from(self) -> float | None:
+        """Beginn der aktuell gewählten Preis-Entitäten (der frühere)."""
+        starts = [steps[-1][0] for steps in self._entity_steps.values() if steps and steps[-1][1]]
+        return min(starts) if starts else None
 
     @property
     def diagnostics(self) -> dict[str, Any]:
-        st = self._state or {}
-        until = st.get("processed_until")
+        until, own = self._ledger.until, self.own_prices_from
         return {
-            "berechnet_bis": dt_util.utc_from_timestamp(until).isoformat() if until else None,
-            "eigene_preise_ab": dt_util.utc_from_timestamp(self.own_prices_from).isoformat()
-            if self._state
-            else None,
-            "preisquellen_stunden": st.get("source_counts", {}),
-            "gemerkte_preise_stunden": {k: len(v) for k, v in self._prices.items()},
-            "berechnung_laeuft": not self.ready,
+            "berechnet_bis": _local_time(until).isoformat() if until else None,
+            "eigene_preise_ab": _local_time(own).isoformat() if own else None,
+            "preisquellen_stunden": self._source_counts(),
+            "gemerkte_preise_stunden": {
+                kind: sum(
+                    len(self._prices.get(e, {})) for e in {step[1] for step in steps if step[1]}
+                )
+                for kind, steps in self._entity_steps.items()
+            },
+            "berechnung_laeuft": not self.ready or self._draft is not None,
         }
+
+    def _source_counts(self) -> dict[str, int]:
+        st = self._state or {}
+        total = dict(st.get("source_counts", {}))
+        for counts in st.get("day_counts", {}).values():
+            for key, number in counts.items():
+                total[key] = total.get(key, 0) + number
+        return total
 
     # --------------------------------------------------------------- Zustand
 
     def _fresh_state(self, installed_at: float | None = None) -> dict[str, Any]:
         return {
             "installed_at": installed_at or dt_util.utcnow().timestamp(),
-            "signature": self._signature(),
-            "processed_until": None,
+            "signature": "",
             "complete": False,
             "daily": {},
-            "last_import_price": None,
-            "last_export_price": None,
             "source_counts": {},
+            # Zählung der letzten Tage, damit sie ersetzt werden können
+            "day_counts": {},
+            "high_prices": {},
         }
 
     async def _async_load(self) -> None:
@@ -269,11 +427,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             if isinstance(stored, dict) and is_timestamp(stored.get("installed_at")):
                 installed_at = stored["installed_at"]
         self._state = self._fresh_state(installed_at)
-        await self._store.async_save(self._state)
-
-    def _reset(self) -> None:
-        assert self._state is not None
-        self._state = self._fresh_state(self._state["installed_at"])
+        await self._async_save_state()
 
     # ----------------------------------------------------------------- Update
 
@@ -282,24 +436,23 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             if self._state is None:
                 await self._async_load()
             assert self._state is not None
-            if self._state["signature"] != self._signature():
-                LOGGER.info("Preis-/Datumsoptionen geändert, rechne komplett neu")
-                self._reset()
             try:
                 await self._async_process()
             except UpdateFailed:
                 raise
             except Exception as err:  # noqa: BLE001
+                await self._async_save_state()  # merkt sich, was noch zu bewerten ist
                 raise UpdateFailed(f"Berechnung fehlgeschlagen: {err}") from err
-            await self._store.async_save(self._state)
+            await self._async_save_state()
             return self._summary()
 
     async def async_recalculate(self) -> None:
-        """Komplette Neuberechnung (Button)."""
+        """Alle Stunden neu aus der Statistik lesen und bewerten (Button).
+
+        Die bisherigen Werte bleiben sichtbar, bis der neue Stand fertig ist.
+        """
         async with self._lock:
-            if self._state is None:
-                await self._async_load()
-            self._reset()
+            self._draft = Ledger()
         await self.async_refresh()
 
     def _summary(self) -> Summary:
@@ -322,123 +475,273 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         end = _floor_hour(
             (dt_util.utcnow() - timedelta(minutes=STATS_DELAY_MINUTES)).timestamp()
         )
-        start = self._state["processed_until"]
-        if start is None:
-            start = await self._async_history_start(stats)
+        await self._async_check_meters(stats)
+        first_day = await self._async_read_energy(stats, end)
+        if self._closed or not self._ledger.complete:
+            return
+        # Noch zu bewerten: neue Tage und was nach einem Fehler offen blieb
+        until, valued = self._ledger.until, self._state.get("valued_until")
+        days = [first_day] if first_day else []
+        if open_from := self._state.get("value_from"):
+            days.append(date.fromisoformat(open_from))
+        if valued is not None and valued != until:
+            days.append(self._reread_day(min(valued, until)))
+        everything = (
+            valued is None
+            or self._state["signature"] != self._signature()
+            # Die Zählung der Preisquellen gibt es nur für die letzten Tage einzeln
+            or (days and min(days) < self._reread_day(valued))
+        )
+        if everything or days:
+            self._state["value_from"] = min(days).isoformat() if days else None
+            await self._async_value_hours(None if everything else min(days))
+        if self._closed:
+            return
+        self._state["complete"] = True
+        await self._async_check_starts(stats)
+        self._show_high_prices()
+
+    async def _async_read_energy(self, stats: EnergyStats, end: float) -> date | None:
+        """Liest neue Stunden aus der Statistik in die gespeicherten Stundenwerte.
+
+        Die letzten Tage werden dabei erneut gelesen. Ergebnis: erster geänderter
+        Tag, None ohne neue Stunden.
+        """
+        ledger = self._draft or self._ledger
+        if ledger.until is None:
+            start = await self._async_first_hour(set(stats.solar))
             if start is None:
                 LOGGER.debug("Noch keine PV-Statistik vorhanden")
-                return
-            self._state["history_start"] = start
-        if start >= end:
-            self._state["complete"] = True  # nichts Neues, Rechnung ist fertig
-            return
+                self._draft = None  # nichts zu lesen, alten Stand behalten
+                return None
+            ledger.meters = ledger.last_meters = stats.meters
+        else:
+            if ledger.last_meters != stats.meters:
+                # Der neue Zähler kennt die letzten Stunden nicht. Sie müssen
+                # gesichert sein, bevor es weitergeht, sonst fehlen sie nach
+                # einem Absturz.
+                ledger.last_meters = stats.meters
+                if ledger is self._ledger:
+                    await self._ledger_store.async_save()
+            start = max(
+                _day_start(self._reread_day(ledger.until)),
+                min(ledger.hours, default=0),
+            )
+            if ledger.until >= end:
+                start = end  # nichts Neues
+        house_first = (
+            await self._async_cached_first("house", {stats.home}) if stats.home else None
+        )
+        LOGGER.debug("Lese Statistik von %s bis %s", _local_time(start), _local_time(end))
+        first_day = _local_time(start).date()
+        cursor, blocks, changed = start, 0, False
+        while cursor < end and not self._closed:
+            # Nur ganze Ortstage je Block, damit Tage ersetzt werden können
+            chunk_end = min(
+                _day_start(_local_time(cursor).date() + timedelta(days=CHUNK_DAYS)), end
+            )
+            hours = await self._async_fetch_hours(stats, cursor, chunk_end, house_first)
+            if hours:
+                ledger.merge([hours[ts] for ts in sorted(hours)], _day)
+                ledger.forget_rows_before(self._reread_day(ledger.until).isoformat())
+                changed = True
+            cursor = chunk_end
+            blocks += 1
+            if ledger is self._ledger and not ledger.complete and blocks % SAVE_EVERY_CHUNKS == 0:
+                await self._ledger_store.async_save()
+        if self._closed:
+            return None
+        if not ledger.hours:
+            self._draft = None
+            return None
+        rebuilt = not ledger.complete
+        ledger.complete = True
+        if self._draft is not None:
+            self._ledger, self._draft = self._draft, None
+        if rebuilt:
+            assert self._state is not None
+            self._state["signature"] = ""  # alles neu bewerten
+            await self._async_save_state()
+            await self._ledger_store.async_save()
+        elif changed:
+            self._ledger_store.save_later()
+        return first_day if changed else None
 
+    @staticmethod
+    def _reread_day(until: float) -> date:
+        """Erster Tag, der beim nächsten Lauf erneut gelesen wird."""
+        return _local_time(until).date() - timedelta(days=REWIND_DAYS)
+
+    async def _async_value_hours(self, first_day: date | None) -> None:
+        """Bewertet die gespeicherten Stunden ab einem Tag (None: alle) mit Preisen."""
+        assert self._state is not None
+        signature = self._signature()
         cfg = PriceSettings(
-            # Eingabe in ct/kWh, gerechnet wird in €/kWh
-            fixed_import=float(self.conf.get(CONF_PRICE_IMPORT) or 0) / 100,
-            fixed_export=float(self.conf.get(CONF_PRICE_EXPORT) or 0) / 100,
-            own_prices_from=self.own_prices_from,
+            fixed_import=self._fixed_steps["import"][-1][1],
+            fixed_export=self._fixed_steps["export"][-1][1],
             feed_in_from=_local_midnight_ts(self.conf.get(CONF_FEED_IN_FROM)),
         )
+        # Auf Kopien rechnen und erst am Ende übernehmen: Nach einem Fehler gilt
+        # weiter der alte Stand, und nichts zählt doppelt.
+        daily: dict[str, float] = {}
+        counts: dict[str, int] = {}
+        day_counts: dict[str, dict[str, int]] = {}
+        high_prices: dict[str, dict[str, Any]] = {}
+        commissioning = _local_midnight_ts(self.conf.get(CONF_COMMISSIONING_DATE)) or 0
+        begin = commissioning
+        if first_day is not None:
+            key = first_day.isoformat()
+            begin = max(begin, _day_start(first_day))
+            daily = {d: v for d, v in self._state["daily"].items() if d < key}
+            counts = dict(self._state["source_counts"])
+            day_counts = {
+                d: dict(v) for d, v in self._state["day_counts"].items() if d < key
+            }
+            high_prices = {k: dict(v) for k, v in self._state["high_prices"].items()}
         statistic_units = await self._async_statistic_units()
-        house_first = await self._async_house_first(stats, start)
-        LOGGER.info(
-            "Berechne Ersparnis von %s bis %s",
-            dt_util.utc_from_timestamp(start), dt_util.utc_from_timestamp(end),
-        )
-
-        cursor = start
-        while cursor < end:
-            chunk_end = min(cursor + CHUNK_DAYS * 86400, end)
-            hours = await self._async_fetch_hours(
-                stats, cursor, chunk_end, statistic_units, house_first
-            )
-            # Auf Kopien rechnen und erst nach dem Block übernehmen und sichern.
-            # Scheitert ein späterer Block, setzt der nächste Versuch genau hier
-            # fort, ohne schon gerechnete Tage doppelt zu zählen.
-            daily = dict(self._state["daily"])
-            pstate = PriceState(
-                self._state.get("last_import_price"),
-                self._state.get("last_export_price"),
-                dict(self._state["source_counts"]),
-            )
-            processed_until = self._state["processed_until"]
-            for ts in sorted(hours):
-                saving = hour_savings(hours[ts], cfg, pstate)
-                key = dt_util.as_local(dt_util.utc_from_timestamp(ts)).date().isoformat()
-                daily[key] = daily.get(key, 0.0) + saving
-                # Nur bis zur letzten Stunde mit Daten fortschreiben: fehlt eine
-                # Stunde noch (Recorder hängt hinterher), kommt sie beim nächsten Lauf.
-                processed_until = ts + HOUR
-            if hours:
-                self._state.update(
-                    daily=daily,
-                    processed_until=processed_until,
-                    last_import_price=pstate.last_import_price,
-                    last_export_price=pstate.last_export_price,
-                    source_counts=pstate.source_counts,
+        hours = self._ledger.select(_floor_hour(begin))
+        blocks: dict[float, list[HourData]] = {}
+        for h in hours:
+            blocks.setdefault(h.start // (CHUNK_DAYS * 86400), []).append(h)
+        for block in blocks.values():
+            await self._async_add_prices(block, statistic_units, cfg, high_prices)
+            for h in block:
+                day = _day(h.start)
+                pstate = PriceState(day_counts.setdefault(day, {}))
+                daily[day] = daily.get(day, 0.0) + hour_savings(h, cfg, pstate)
+            await asyncio.sleep(0)  # andere Aufgaben zwischendurch dranlassen
+        if self._ledger.hours:
+            first_known = _day(min(self._ledger.hours))
+            legacy = {
+                day: value
+                for day, value in self._ledger.legacy_daily.items()
+                if day <= first_known and (not commissioning or day >= _day(commissioning))
+            }
+            # Beginnt die Statistik später als früher, ist ihr erster Tag unvollständig
+            if any(day < first_known for day in legacy):
+                revalued = first_day.isoformat() if first_day else ""
+                daily.update(
+                    {
+                        d: v
+                        for d, v in legacy.items()
+                        if d >= revalued and (d < first_known or v > daily.get(d, 0.0))
+                    }
                 )
-                await self._store.async_save(self._state)
-                if self._prices_dirty:
-                    await self._price_store.async_save(self._prices)
-                    self._prices_dirty = False
-            cursor = chunk_end
+        assert self._ledger.until is not None
+        keep_from = self._reread_day(self._ledger.until).isoformat()
+        for day in [d for d in day_counts if d < keep_from]:
+            for key, number in day_counts.pop(day).items():
+                counts[key] = counts.get(key, 0) + number
+        self._state.update(
+            daily=daily,
+            source_counts=counts,
+            day_counts=day_counts,
+            high_prices=high_prices,
+            signature=signature,
+            valued_until=self._ledger.until,
+            value_from=None,
+        )
+        if self._prices_urgent or (first_day is None and self._prices_dirty):
+            await self._price_store.async_save()
+        elif self._prices_dirty:
+            self._price_store.save_later()
 
-        if self._state["processed_until"] is None:
-            self._state["processed_until"] = start
-        self._state["complete"] = True
+    async def _async_check_starts(self, stats: EnergyStats) -> None:
+        """Hinweise, wenn Hausverbrauch oder Netzzähler später Statistik haben als PV.
 
-    async def _async_house_first(
-        self, stats: EnergyStats, history_start: float
-    ) -> float | None:
-        """Erste Stunde mit Statistik des Hausverbrauchs aus dem Energie-Dashboard.
-
-        Wird zwischengespeichert und nur nach einer Neuberechnung oder einem
-        anderen Zähler erneut abgefragt. Beginnt die Statistik später als die
-        Rechnung, gilt davor die PV-Formel und es erscheint ein Hinweis.
+        Wurde ein Zähler seit dem Einlesen der Historie getauscht, gelten für die
+        Zeit davor die Werte des alten. Dann gibt es keinen Hinweis.
         """
-        assert self._state is not None
-        entity = stats.home
-        if not entity:
-            self._delete_house_issues(keep=None)
-            return None
-        if self._state.get("house_entity") == entity and self._state.get("house_first"):
-            first = self._state["house_first"]
-        else:
-            first = await self._async_first_hour({entity})
-            if first is not None:  # erst merken, wenn es Statistik gibt
-                self._state["house_entity"] = entity
-                self._state["house_first"] = first
+        begin = max(
+            min(self._ledger.hours),
+            _local_midnight_ts(self.conf.get(CONF_COMMISSIONING_DATE)) or 0,
+        )
+        for hint, roles in (
+            (hints.HOUSE, {"home": "house"}),
+            # Der Netzbezug zählt nur zusammen mit dem Hausverbrauch
+            (hints.GRID, {"grid_export": "grid_export"}
+             | ({"grid_import": "grid_import"} if stats.home else {})),
+        ):
+            wanted: dict[str, tuple[str, dict[str, str]]] = {}
+            for role, key in roles.items():
+                ids = stats.meters[role]
+                if not ids:
+                    continue
+                first = await self._async_cached_first(key, set(ids))
+                placeholders = {"name": hints.entity_name(self.hass, ids[0])}
+                if first is None:
+                    if role == "home":
+                        wanted[ids[0]] = ("house_statistics_none", placeholders)
+                    continue
+                tolerance = 0 if role == "home" else GRID_START_TOLERANCE
+                if first > begin + tolerance and self._ledger.meters.get(role) == ids:
+                    placeholders["since"] = hints.format_time(self.hass, first)
+                    wanted[ids[0]] = (f"{key}_statistics", placeholders)
+            self._show(hint, wanted)
 
-        begin = self._state.get("history_start") or history_start
-        issue_id = f"house_statistics_{self.config_entry.entry_id}_{slugify(entity)}"
-        if first is None or first > begin:
-            self._delete_house_issues(keep=issue_id)
-            state = self.hass.states.get(entity)
-            name = state.name if state is not None else entity
-            placeholders = {"name": name}
-            if first is not None:
-                fmt = "%d.%m.%Y %H:%M" if self.hass.config.language == "de" else "%Y-%m-%d %H:%M"
-                placeholders["since"] = dt_util.as_local(
-                    dt_util.utc_from_timestamp(first)
-                ).strftime(fmt)
-            ir.async_create_issue(
-                self.hass,
-                DOMAIN,
-                issue_id,
-                is_fixable=False,
-                is_persistent=False,
-                severity=ir.IssueSeverity.WARNING,
-                translation_key="house_statistics" if first is not None else "house_statistics_none",
-                translation_placeholders=placeholders,
-            )
-        else:
-            self._delete_house_issues(keep=None)
+    async def _async_cached_first(self, key: str, ids: set[str]) -> float | None:
+        """Erste Statistik-Stunde, bis zur nächsten Neuberechnung gemerkt."""
+        assert self._state is not None
+        cache = self._state.setdefault("firsts", {})
+        if (known := cache.get(key)) and known["ids"] == sorted(ids):
+            return known["first"]
+        first = await self._async_first_hour(ids)
+        if first is not None:  # erst merken, wenn es Statistik gibt
+            cache[key] = {"ids": sorted(ids), "first": first}
         return first
 
-    def _delete_house_issues(self, keep: str | None) -> None:
-        """Hinweise dieses Eintrags zum Hausverbrauch löschen (außer `keep`)."""
-        async_delete_house_issues(self.hass, self.config_entry.entry_id, keep)
+    async def _async_check_meters(self, stats: EnergyStats) -> None:
+        """Hinweis bei Zählern, die seit 24 Stunden keine Werte liefern."""
+        assert self._state is not None
+        now = dt_util.utcnow().timestamp()
+        # Externe Statistiken ("anbieter:zaehler") kommen oft Tage später.
+        ids = {i for i in stats.energy_ids if ":" not in i}
+        old_seen = self._state.get("meters_seen", {})
+        seen = {i: old_seen.get(i, now) for i in ids}
+        self._state["meters_seen"] = seen
+        wanted: dict[str, tuple[str, dict[str, str]]] = {}
+        if ids:
+            rows = await get_instance(self.hass).async_add_executor_job(
+                statistics_during_period,
+                self.hass, dt_util.utc_from_timestamp(now - 3 * 86400), None,
+                ids, "hour", None, {"change"},
+            )
+            silent, none_active = silent_meters(
+                {i: {_ts(r["start"]) for r in rows.get(i, [])} for i in ids}
+            )
+            if none_active and now - self._created >= 86400 + 2 * HOUR:
+                silent = ids
+            wanted = {
+                i: ("meter_silent", {"name": hints.entity_name(self.hass, i), "entity": i})
+                for i in silent
+                if now - seen[i] >= 86400
+                # Dafür gibt es schon den Hinweis "hat noch keine Statistik"
+                and not (i == stats.home and "house" not in self._state.get("firsts", {}))
+            }
+        self._show(hints.SILENT, wanted)
+
+    def _show_high_prices(self) -> None:
+        assert self._state is not None
+        self._show(
+            hints.HIGH_PRICE,
+            {
+                # Zahl der Stellen: 2800 ct meldet sich neu, auch wenn 250 ct ignoriert ist
+                f"{kind}_{item['entity']}_{len(str(int(abs(item['price']) * 100)))}": (
+                    f"high_price_{kind}",
+                    {
+                        "name": hints.entity_name(self.hass, item["entity"]),
+                        "price": f"{item['price'] * 100:.0f}",
+                        "first": hints.format_time(self.hass, item["first"], False),
+                        "last": hints.format_time(self.hass, item["last"], False),
+                    },
+                )
+                for kind, item in self._state["high_prices"].items()
+            },
+        )
+
+    def _show(self, hint: str, wanted: dict[str, tuple[str, dict[str, str]]]) -> None:
+        if not self._closed:
+            hints.sync_hints(self.hass, self.config_entry.entry_id, hint, wanted)
 
     async def _async_first_hour(self, statistic_ids: set[str]) -> float | None:
         """Beginn der ersten Stunde mit Statistik (erst Monate, dann Stunden)."""
@@ -461,30 +764,15 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         hour_starts = [_ts(r["start"]) for rs in hours.values() for r in rs]
         return min(hour_starts) if hour_starts else month_start
 
-    async def _async_history_start(self, stats: EnergyStats) -> float | None:
-        """Erste Stunde mit PV-Daten (frühestens Inbetriebnahme)."""
-        first = await self._async_first_hour(set(stats.solar))
-        if first is None:
-            return None
-        commissioning = _local_midnight_ts(self.conf.get(CONF_COMMISSIONING_DATE))
-        if commissioning is not None:
-            first = max(first, _floor_hour(commissioning))
-        return first
-
     async def _async_statistic_units(self) -> dict[str, str | None]:
         """Preis-Entitäten und die Einheit ihrer Langzeitstatistik.
 
         Gilt nur für Statistikwerte. Ändert ein Sensor seine Einheit, behält die
         Statistik die alte. Verlauf und aktueller Wert bringen ihre eigene mit.
         """
-        entities = [
-            e
-            for e in (
-                self.conf.get(CONF_PRICE_IMPORT_ENTITY),
-                self.conf.get(CONF_PRICE_EXPORT_ENTITY),
-            )
-            if e
-        ]
+        entities = sorted(
+            {entity for steps in self._entity_steps.values() for _, entity in steps if entity}
+        )
         if not entities:
             return {}
         meta = await get_instance(self.hass).async_add_executor_job(
@@ -496,7 +784,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                 units[ent] = meta[ent][1].get("unit_of_measurement")
             else:
                 units[ent] = None
-                LOGGER.info(
+                LOGGER.debug(
                     "%s hat keine Langzeitstatistik, nutze Zustandsverlauf und "
                     "gemerkte Preise",
                     ent,
@@ -507,88 +795,45 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         self, entity_id: str, start_ts: float, end_ts: float, statistic_unit: str | None
     ) -> tuple[list[float], list[float]]:
         """Preisverlauf als Treppenfunktion (Zeitpunkte, Preise in €/kWh)."""
-        current = self.hass.states.get(entity_id)
-        current_unit = current.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if current else None
+        state = self.hass.states.get(entity_id)
+        unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if state else None
         return await get_instance(self.hass).async_add_executor_job(
             _load_price_steps,
             self.hass,
             entity_id,
             start_ts,
             end_ts,
-            current_unit or statistic_unit,
+            self._units.get(entity_id) or unit or statistic_unit,
+            (state.last_updated.timestamp(), unit) if state else None,
         )
 
     async def _async_fetch_hours(
-        self,
-        stats: EnergyStats,
-        start_ts: float,
-        end_ts: float,
-        statistic_units: dict[str, str | None],
-        house_first: float | None = None,
+        self, stats: EnergyStats, start_ts: float, end_ts: float, house_first: float | None
     ) -> dict[float, HourData]:
-        """Holt alle Stundenwerte im Bereich und fasst sie je Stunde zusammen."""
-        instance = get_instance(self.hass)
-        start = dt_util.utc_from_timestamp(start_ts)
-        end = dt_util.utc_from_timestamp(end_ts)
-
-        house_entity = stats.home
-        energy = await instance.async_add_executor_job(
+        """Holt alle Energiewerte im Bereich und fasst sie je Stunde zusammen."""
+        energy = await get_instance(self.hass).async_add_executor_job(
             statistics_during_period,
             self.hass,
-            start,
-            end,
+            dt_util.utc_from_timestamp(start_ts),
+            dt_util.utc_from_timestamp(end_ts),
             stats.energy_ids,
             "hour",
             {"energy": UnitOfEnergy.KILO_WATT_HOUR},
             {"change"},
         )
-        price_ids = {e for e in statistic_units if e}
-        prices = {}
-        if price_ids:
-            prices = await instance.async_add_executor_job(
-                statistics_during_period,
-                self.hass, start, end, price_ids, "hour", None, {"mean"},
-            )
-
-        def series(rows: dict, stat_id: str | None, key: str = "change") -> dict[float, float]:
-            if stat_id is None:
-                return {}
-            return {
-                _ts(r["start"]): value
-                for r in rows.get(stat_id, [])
-                if (value := parse_number(r.get(key))) is not None
-            }
-
         hours: dict[float, HourData] = {}
-
-        def hour(ts: float) -> HourData:
-            return hours.setdefault(ts, HourData(start=ts))
-
-        for sid in stats.solar:
-            for ts, v in series(energy, sid).items():
-                hour(ts).pv += v
-        for sid in stats.battery_charge:
-            for ts, v in series(energy, sid).items():
-                hour(ts).battery_charge += v
-        for sid in stats.battery_discharge:
-            for ts, v in series(energy, sid).items():
-                hour(ts).battery_discharge += v
-
-        for flow in stats.grid_import:
-            kwh = series(energy, flow.stat_energy)
-            for ts, v in kwh.items():
-                h = hour(ts)
-                h.grid_import += v
-        for flow in stats.grid_export:
-            kwh = series(energy, flow.stat_energy)
-            for ts, v in kwh.items():
-                h = hour(ts)
-                h.grid_export += v
-
-        if house_entity and house_first is not None:
-            house = series(energy, house_entity)
-            for ts in house:
-                hour(ts)
+        house: dict[float, float] = {}
+        for role, ids in stats.meters.items():
+            for sid in ids:
+                for ts, value in _series(energy.get(sid, []), "change").items():
+                    h = hours.setdefault(ts, HourData(start=ts))
+                    h.rows[role] = h.rows.get(role, 0) + 1
+                    if role == "home":
+                        house[ts] = value
+                    else:
+                        attr = "pv" if role == "solar" else role
+                        setattr(h, attr, getattr(h, attr) + value)
+        if stats.home and house_first is not None:
             # Nach der ersten Statistik-Stunde des Zählers: Hausverbrauch −
             # Netzbezug. Die erste Stunde enthält bei HA nur den Verbrauch ab
             # dem Anlegen des Zählers (Teilstunde). Sie läuft deshalb wie alles
@@ -597,58 +842,128 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             for ts, h in hours.items():
                 if ts > house_first:
                     h.house = house.get(ts, 0.0)
-
-        # Eigene Preis-Entitäten: Stundenmittel aus der Langzeitstatistik,
-        # sonst Zustandsverlauf (z. B. input_number), sonst bleibt None -> Festpreis.
-        # Preis-Entitäten: Ein gesetzter Wert gilt ab der Stunde seiner Änderung
-        # bis zur nächsten Änderung, auch wenn der Recorder den Verlauf gelöscht
-        # hat. Jeder verwendete Wert wird gemerkt (siehe resolve_entity_price).
-        for conf_key, attr, kind in (
-            (CONF_PRICE_IMPORT_ENTITY, "sensor_import_price", "import"),
-            (CONF_PRICE_EXPORT_ENTITY, "sensor_export_price", "export"),
-        ):
-            ent = self.conf.get(conf_key)
-            if not ent:
-                continue
-            memory = self._prices.setdefault(kind, {})
-            means = series(prices, ent, "mean")
-            missing = [ts for ts in hours if ts not in means]
-            steps = (
-                await self._async_state_steps(
-                    ent, min(missing), max(missing) + HOUR, statistic_units.get(ent)
-                )
-                if missing
-                else ([], [])
-            )
-            current_value: float | None = None
-            current_since: float | None = None
-            if (state := self.hass.states.get(ent)) is not None:
-                current_value = _state_price(state, statistic_units.get(ent))
-                current_since = state.last_changed.timestamp()
-            memory_keys = sorted(int(k) for k in memory)
-            own_from = self.own_prices_from
-            for ts in sorted(hours):
-                if ts < own_from:
-                    continue  # vor "Eigene Preise gelten ab" gilt nur der Festpreis
-                # Wert am Ende der Stunde: eine Änderung gilt ab ihrer Stunde.
-                price, source = resolve_entity_price(
-                    ts,
-                    convert_price(means[ts], statistic_units.get(ent)) if ts in means else None,
-                    _value_at(steps, ts + HOUR - 1),
-                    memory,
-                    memory_keys,
-                    current_value,
-                    current_since,
-                )
-                if price is None:
-                    continue  # nie ein Wert bekannt -> Festpreis
-                setattr(hours[ts], attr, price)
-                if source in ("statistic", "memory"):
-                    continue  # Langzeitstatistik bleibt in HA, Gedächtnis hat ihn schon
-                key = str(int(ts))
-                if key not in memory:
-                    bisect.insort(memory_keys, int(ts))
-                memory[key] = round(price, 6)
-                self._prices_dirty = True
-
         return hours
+
+    async def _async_add_prices(
+        self,
+        hours: list[HourData],
+        statistic_units: dict[str, str | None],
+        cfg: PriceSettings,
+        high_prices: dict[str, dict[str, Any]],
+    ) -> None:
+        """Trägt Festpreise, eingetragene Preise und Preise der Entitäten ein."""
+        corrections = self.conf.get(CONF_PRICE_CORRECTIONS) or []
+        sections: dict[tuple[str, str], list[HourData]] = {}  # (Preisart, Entität)
+        for kind in PRICE_KINDS:
+            steps = self._entity_steps[kind]
+            for h in hours:
+                setattr(h, f"fixed_{kind}_price", step_value(self._fixed_steps[kind], h.start))
+                if corrections:
+                    price = corrected_price(corrections, kind, _day(h.start))
+                    setattr(h, f"corrected_{kind}_price", price)
+                if entity := step_value(steps, h.start):
+                    sections.setdefault((kind, entity), []).append(h)
+        entities = {entity for _, entity in sections}
+        means: dict[str, list[dict[str, Any]]] = {}
+        if entities:
+            means = await get_instance(self.hass).async_add_executor_job(
+                statistics_during_period,
+                self.hass,
+                dt_util.utc_from_timestamp(hours[0].start),
+                dt_util.utc_from_timestamp(hours[-1].start + HOUR),
+                entities, "hour", None, {"mean"},
+            )
+        for (kind, entity), section in sections.items():
+            await self._async_entity_prices(
+                kind,
+                entity,
+                section,
+                _series(means.get(entity, []), "mean"),
+                statistic_units.get(entity),
+            )
+            self._note_high_prices(kind, entity, section, cfg, high_prices)
+
+    async def _async_entity_prices(
+        self,
+        kind: str,
+        entity: str,
+        hours: list[HourData],
+        means: dict[float, float],
+        statistic_unit: str | None,
+    ) -> None:
+        """Trägt die Preise einer Preis-Entität in die Stunden ein und merkt sie sich.
+
+        Ein gesetzter Wert gilt ab der Stunde seiner Änderung bis zur nächsten
+        Änderung, auch wenn der Recorder den Verlauf gelöscht hat. Reihenfolge
+        siehe resolve_entity_price. Auch Preise aus der Langzeitstatistik werden
+        gemerkt: Sie gelten weiter, wenn die Entität gewechselt und gelöscht wird.
+        Das Gedächtnis gehört zur Entität, damit ein Wechsel nichts löscht.
+        """
+        memory = self._prices.setdefault(entity, {})
+        missing = [h.start for h in hours if h.start not in means]
+        steps: tuple[list[float], list[float]] = ([], [])
+        if missing:
+            steps = await self._async_state_steps(
+                entity, missing[0], missing[-1] + HOUR, statistic_unit
+            )
+        current_value: float | None = None
+        current_since: float | None = None
+        if (state := self.hass.states.get(entity)) is not None:
+            current_value = _state_price(state, self._units.get(entity) or statistic_unit)
+            current_since = state.last_changed.timestamp()
+            unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+            if isinstance(unit, str) and unit and self._units.get(entity) != unit:
+                self._units[entity] = unit
+                self._prices_dirty = True
+        memory_keys = sorted(int(k) for k in memory)
+        for h in hours:
+            ts = h.start
+            # Wert am Ende der Stunde: eine Änderung gilt ab ihrer Stunde.
+            price, source = resolve_entity_price(
+                ts,
+                convert_price(means[ts], statistic_unit) if ts in means else None,
+                _value_at(steps, ts + HOUR - 1),
+                memory,
+                memory_keys,
+                current_value,
+                current_since,
+            )
+            if price is None:
+                continue  # nie ein Wert bekannt -> Festpreis
+            price = round(price, 6)
+            setattr(h, f"sensor_{kind}_price", price)
+            key = str(int(ts))
+            if memory.get(key) == price:
+                continue
+            i = bisect_right(memory_keys, int(ts))
+            if source != "statistic" and (not i or memory[str(memory_keys[i - 1])] != price):
+                self._prices_urgent = True  # neuer Preis, steht evtl. nur hier
+            if key not in memory:
+                insort(memory_keys, int(ts))
+            memory[key] = price
+            self._prices_dirty = True
+
+    @staticmethod
+    def _note_high_prices(
+        kind: str,
+        entity: str,
+        hours: list[HourData],
+        cfg: PriceSettings,
+        high_prices: dict[str, dict[str, Any]],
+    ) -> None:
+        """Merkt sich unglaubwürdig hohe Preise, mit denen gerechnet wird."""
+        for h in hours:
+            price = getattr(h, f"sensor_{kind}_price")
+            if price is None or abs(price) <= HIGH_PRICE:
+                continue
+            if getattr(h, f"corrected_{kind}_price") is not None:
+                continue
+            if kind == "export" and cfg.feed_in_from is not None and h.start < cfg.feed_in_from:
+                continue
+            item = high_prices.setdefault(
+                kind, {"entity": entity, "price": price, "first": h.start, "last": h.start}
+            )
+            if abs(price) > abs(item["price"]):
+                item.update(entity=entity, price=price)
+            item["first"] = min(item["first"], h.start)
+            item["last"] = max(item["last"], h.start)

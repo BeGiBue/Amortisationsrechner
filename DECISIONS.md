@@ -19,7 +19,7 @@ Entscheider jeweils Projektinhaber, Status gültig.
 | Fehlende Anfangsmonate | Optionales Feld „Ersparnis vor Statistikbeginn“ plus Inbetriebnahmedatum | – |
 | Sensoren | Ersparnis gesamt, Amortisation %, Restbetrag, Prognose Amortisationsdatum, Ersparnis heute/Monat/Jahr | – |
 | Batterie | Über das Energie-Dashboard mitrechnen | – |
-| Aktualisierung | Einmal komplett, dann stündlich nur neue Stunden; Button „Neu berechnen“ | – |
+| Aktualisierung | Einmal komplett, dann stündlich nur neue Stunden; Button „Neu berechnen“ | **Ersetzt** durch #6: letzte 3 Tage werden erneut gelesen |
 | Erweiterungen der Anlage | Eine Instanz, Anschaffungskosten erhöhen | – |
 | Preis-Eingabe | In ct/kWh, nur positive Werte | **Ersetzt** am 19.12.2026: Strompreis ab 0,01 ct, Vergütung ab 0 |
 | Preis-Entitäten | Auch `input_number` muss auswählbar sein | – |
@@ -66,10 +66,10 @@ Entscheider jeweils Projektinhaber, Status gültig, Bezug Issue #2.
 | Hausverbrauch-Sensor | Hilfetext (kWh, ohne Batterieladung, Balkonkraftwerk je nach Anschaffung); Meldung unter Reparaturen und PV-Formel für Stunden vor seiner ersten Statistik | Sonst stimmen die Werte still nicht | Feld und Hilfetext durch „Energie aus dem Dashboard“ ersetzt; Meldung und PV-Formel bleiben |
 | Festpreise | Mindestens 0,01 ct/kWh | Beschluss „nur positive Werte“, 0 führte zu zu niedrigen Werten | **Ersetzt**: Vergütung ab 0 (siehe unten) |
 | Energiewerte | Alle Energiewerte aus dem Energie-Dashboard: PV (alle Anlagen inkl. Balkonkraftwerk), Batterie, Netzbezug, Einspeisung, Hausverbrauch. Feld „Hausverbrauch-Sensor“ entfällt | Im Dashboard ist alles richtig angelegt, keine doppelte Pflege | Hausverbrauch nur in neueren HA-Versionen, sonst PV-Formel |
-| Preise | Keine Preise aus dem Energie-Dashboard. „Eigene Preise gelten ab“ bleibt: davor Festpreis, danach Preis-Entität, sonst Festpreis | Ersetzt „davor Kosten aus dem Energie-Dashboard“ vom Planungsgespräch | – |
+| Preise | Keine Preise aus dem Energie-Dashboard. „Eigene Preise gelten ab“ bleibt: davor Festpreis, danach Preis-Entität, sonst Festpreis (**teilweise ersetzt** durch #6: Davor gilt eine früher gewählte Entität) | Ersetzt „davor Kosten aus dem Energie-Dashboard“ vom Planungsgespräch | – |
 | Hinweis unter Reparaturen | Schließbarer Hinweis „Das ist normal, du musst nichts tun“, mit Name und Datum in der Sprache des Nutzers; neu bei anderem Zähler; gelöscht beim Entfernen der Integration | Beide Prüfungen von #3: Meldung verschwand nie und klang nach Fehler | – |
 | Alte Rechenstände | Stände aus 0.4.0 oder älter werden immer einmal neu gerechnet | Fehler aus 0.4.0 sollen bei allen Nutzern verschwinden | Einmal kurz „nicht verfügbar“ |
-| Preisdatei | Absturzsicher schreiben; keine Preise aus der Langzeitstatistik und keine vor „Eigene Preise gelten ab“ merken | Technische Prüfung von #3 | Kleinere Datei |
+| Preisdatei | Absturzsicher schreiben; keine Preise aus der Langzeitstatistik und keine vor „Eigene Preise gelten ab“ merken | Technische Prüfung von #3 | Kleinere Datei. **Teilweise ersetzt** durch #6: Preise aus der Langzeitstatistik werden gemerkt |
 | Statistikbeginn Hausverbrauch | Nur bei Neuberechnung oder anderem Zähler abfragen | Technische Prüfung von #3 | Weniger Datenbankabfragen |
 | Festpreise (ersetzt Eintrag oben) | Strompreis mindestens 0,01 ct, Einspeisevergütung ab 0 ct | Ohne Vergütung muss 0 möglich sein | – |
 | Eigenentscheidungen in #3 | Bestätigt: einmalige Neuberechnung nach dem Update, Preisgedächtnis dauerhaft und je Preisart, Wert am Ende der Stunde, erste Statistik-Stunde des Hausverbrauchs mit PV-Formel | – | – |
@@ -78,23 +78,29 @@ Entscheider jeweils Projektinhaber, Status gültig, Bezug Issue #2.
 
 ## Einträge ab 23.12.2026 (nach dem Review von 0.5.0)
 
-Entscheider jeweils Projektinhaber, Status gültig.
+Entscheider jeweils Projektinhaber, Status gültig, soweit nicht anders angegeben.
 
 | Issue | Fragestellung | Entscheidung | Begründung | Auswirkung |
 |---|---|---|---|---|
 | #5 | Reihenfolge nach dem Review | Erst 0.5.1 mit Fehlerbehebungen (HA 2027.1, Absturz bei kleiner Ersparnis, falsch gelesene Preise), danach 0.6.0 | HA 2027.1 erscheint voraussichtlich am 6. Januar | Zwei Updates |
 | #5 | Nur die Einheit einer Preis-Entität wird berichtigt | Gilt rückwirkend, auch für die Stunden davor | Gleiche Zahl mit anderer Einheit schien ein sicheres Zeichen für ein Versehen | **Ersetzt** am selben Tag, siehe nächste Zeile |
-| #5, #6 | Nur die Einheit einer Preis-Entität wird berichtigt | Gilt ab der Stunde der Korrektur. Alte Stunden berichtigt der Nutzer ab 0.6.0 mit „gemerkte Preise verwerfen“ | Ein Versehen lässt sich nicht sicher erkennen, richtige alte Preise wurden in Tests verfälscht | Stunden davor behalten in 0.5.1 den falschen Preis |
+| #5, #6 | Nur die Einheit einer Preis-Entität wird berichtigt | Gilt ab der Stunde der Korrektur. Alte Stunden berichtigt der Nutzer ab 0.6.0 mit „gemerkte Preise verwerfen“ (**ersetzt**, siehe „Falsche alte Preise berichtigen“) | Ein Versehen lässt sich nicht sicher erkennen, richtige alte Preise wurden in Tests verfälscht | Stunden davor behalten in 0.5.1 den falschen Preis |
 | #5 | Fehlende Einheit einer Preis-Entität, Beginn der Berechnung | Letzte bekannte Einheit verwenden; nach einem Neustart erst rechnen, wenn HA vollständig gestartet ist | Vom Agent vorgeschlagen, mit der Freigabe von 0.5.1 übernommen | Reste im laufenden Betrieb folgen in 0.6.0 |
 | #5 | Release | 0.5.1 zusammenführen und veröffentlichen | Freigabe vom 23.12.2026 | – |
 | – | Berichte an den Inhaber | Kurz halten; bei Prüfungen und Fehlern nur nennen, was nicht funktioniert | Wunsch des Inhabers | [AGENTS.md](AGENTS.md) |
-| #6 | Neuer Festpreis oder andere Preis-Entität | Bereits berechnete Stunden behalten ihren Preis, auch nach „Neu berechnen“; Funktion „gemerkte Preise verwerfen“ für Korrekturen | Beschluss „Preisänderung gilt ab Zeitpunkt der Änderung“ | Größere Preisdatei; Umsetzung in 0.6.0 |
+| #6 | Neuer Festpreis oder andere Preis-Entität | Bereits berechnete Stunden behalten ihren Preis, auch nach „Neu berechnen“; Funktion „gemerkte Preise verwerfen“ für Korrekturen (**ersetzt**, siehe „Falsche alte Preise berichtigen“) | Beschluss „Preisänderung gilt ab Zeitpunkt der Änderung“ | Größere Preisdatei; Umsetzung in 0.6.0 |
 | #6 | Zähler mit fehlenden Daten | Hinweis bei später gestartetem Netzzähler, letzte 3 Tage immer neu rechnen, Hinweis nach 24 Stunden ohne Werte | Die Ersparnis war in Tests ohne Hinweis falsch | Umsetzung in 0.6.0 |
 | #6 | Prognose im ersten Jahr | „Voraussichtlich amortisiert am“ mit Attribut „vorläufig“, bis 365 Tage Daten da sind | Mit Winterwerten springt das Datum um Jahre | Umsetzung in 0.6.0 |
 | #8 | Automatisches Release | Workflow wie bei SkyRC MC3000: neue Version auf `main` wird nach bestandenen Prüfungen veröffentlicht, Tag mit `v` | Wunsch des Inhabers vom 23.12.2026 | Jedes Zusammenführen veröffentlicht die Version auf `main`, wenn es zu ihr noch kein Release gibt. HACS installiert nur noch Releases |
 | #8 | Lizenz | AGPL-3.0-only wie SkyRC MC3000 | Wunsch des Inhabers vom 23.12.2026 | Wer eine geänderte Fassung weitergibt oder über ein Netz anbietet, muss deren Quellcode offenlegen |
-| #8 | Icon | Solarmodul mit aufgehender Sonne nach dem Brand Book; die hellen Felder füllen das Modul wie ein Fortschrittsbalken | Wunsch „passend zu meinem Brand Repo“; Motiv vom Agent entworfen | Motiv in Prüfung, Freigabe durch den Inhaber mit dem Zusammenführen von #9 |
+| #8 | Icon | Solarmodul mit aufgehender Sonne nach dem Brand Book; die hellen Felder füllen das Modul wie ein Fortschrittsbalken | Wunsch „passend zu meinem Brand Repo“; Motiv vom Agent entworfen | Vom Inhaber freigegeben mit dem Zusammenführen von #9 |
 | #8 | `main` in HACS | Ausblenden (`hide_default_branch`) | HACS lädt die ZIP-Datei aus einem Release, für `main` gibt es keine; Zustimmung des Inhabers vom 23.12.2026 | HACS bietet nur Releases an |
+| #6 | Falsche alte Preise berichtigen | Preis für einen Zeitraum eintragen (von, bis, ct/kWh). Vorrang vor allem anderen, löschbar. **Ersetzt** „gemerkte Preise verwerfen“ | Nach dem Verwerfen fehlte bei falscher Einheit der richtige Preis | Neues Menü unter „Konfigurieren“ |
+| #6 | Unglaubwürdig hohe Preise einer Entität | Über 200 ct/kWh weiter damit rechnen und einen Hinweis zeigen | Entscheidung vom 23.12.2026 | Ersparnis kann bis zur Korrektur falsch sein |
+| #6 | Versionen der GitHub-Bausteine | Beweglich lassen wie bei SkyRC MC3000 | Entscheidung vom 23.12.2026 | Eine fremde Änderung kann ein Release blockieren |
+| #6 | Beginn einer neuen Preis-Entität | Ab der Auswahl. Ab „Eigene Preise gelten ab“, wenn es die erste Entität ist oder das Datum geändert wird. Davor gilt weiter die vorherige Entität | Vom Agent vorgeschlagen; sonst wäre das Datum für neue Entitäten wirkungslos | Freigabe offen (Pull Request zu #6) |
+| #6 | Preisgedächtnis | Auch Preise aus der Langzeitstatistik merken, Datei bei unveränderten Preisen höchstens täglich schreiben. **Ersetzt** „keine Preise aus der Langzeitstatistik merken“ | Vom Agent vorgeschlagen; alte Preise bleiben nur so erhalten, wenn die alte Entität gelöscht wird | Etwa 0,2 MB pro Jahr und Entität; Freigabe offen (Pull Request zu #6) |
+| #6 | Schutz der berechneten Ersparnis | Eigenverbrauch und Einspeisung je Stunde in eigener Datei speichern. Preise werden darauf angewendet, „Neu berechnen“ liest alles neu | Beide Prüfungen von 0.6.0: Nach Zählertausch, Umbenennen oder Datenbankverlust ging alte Ersparnis verloren | Etwa 0,3 MB pro Jahr; nach einem Absturz fehlt höchstens der letzte Tag, wenn auch die Datenbank verloren ist. Nach einem Zählertausch wird beim nächsten Einlesen gesichert, also nach höchstens 30 Minuten |
 
 ## Fortschreibung
 

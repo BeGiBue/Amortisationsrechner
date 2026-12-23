@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.6.0
+
+Nach dem Update liest die Integration einmal alle Stunden neu ein. Bis dahin zeigen die Sensoren die alten Werte.
+
+Zwei Dinge kann das Update nicht wissen:
+
+- Hast du schon einmal einen Zähler im Energie-Dashboard getauscht, können sich alte Werte ändern. Notiere vorher „Ersparnis gesamt“ und vergleiche danach. Fehlt etwas, zähle die Differenz bei „Ersparnis vor Statistikbeginn“ dazu.
+- Hast du schon einmal den Festpreis geändert, gilt der letzte bisher für die ganze Zeit. Trage frühere Preise als Zeitraum ein. Tage, für die Home Assistant keine Statistik mehr hat, behalten aber ihren alten Betrag.
+
+Zurück zu 0.5.1 geht. Eingetragene Zeiträume, alte Festpreise und früher gewählte Preis-Entitäten rechnet 0.5.1 aber nicht mit. Aktualisierst du danach wieder auf 0.6.0, sind alte Festpreise und die Zuordnung früherer Entitäten verloren.
+
+### Preise
+
+- Ein neuer Festpreis oder eine andere Preis-Entität gilt ab der Änderung. Ältere Stunden behalten ihren Preis, auch nach „Neu berechnen“. Bisher galt ein neuer Festpreis rückwirkend.
+- Wählst du eine neue Preis-Entität und zugleich ein neues Datum bei „Eigene Preise gelten ab“, gilt sie ab diesem Tag. Davor gelten die Preise der alten Entität.
+- Unter Konfigurieren kannst du einen Preis für einen Zeitraum eintragen, zum Beispiel nach einem Tippfehler oder einer falschen Einheit. Er hat Vorrang vor allen anderen Preisen und lässt sich wieder löschen.
+- Liefert eine Preis-Entität mehr als 200 ct/kWh, erscheint ein Hinweis unter Einstellungen → Reparaturen. Gerechnet wird trotzdem damit.
+- Fehlt einer Preis-Entität zeitweise die Einheit, gilt auch im laufenden Betrieb die letzte bekannte.
+
+### Zähler
+
+- Die Integration speichert Eigenverbrauch und Einspeisung je Stunde selbst (etwa 0,3 MB pro Jahr). Ein getauschter oder umbenannter Zähler oder eine neue Datenbank löscht die alte Ersparnis nicht mehr. Nur „Neu berechnen“ liest alles neu.
+- Werte, die bis zu 3 Tage verspätet ankommen, zählen jetzt mit. Bei späteren hilft „Neu berechnen“, außer du hast schon einen Zähler getauscht oder eine neue Datenbank: Dann geht dabei alte Ersparnis verloren.
+- Neue Hinweise unter Reparaturen: Ein Zähler liefert seit 24 Stunden keine Werte, oder Einspeisung oder Netzbezug haben später Statistik als die PV-Anlage.
+
+### Sensoren
+
+- „Amortisiert am“ heißt jetzt „Voraussichtlich amortisiert am“. Die Entitäts-ID bleibt bei bestehenden Installationen gleich. Das Attribut `vorlaeufig` steht auf `true`, bis 365 Tage Daten vorliegen.
+- Die Zeiten in den Attributen von „Ersparnis gesamt“ stehen jetzt in Ortszeit.
+
+### Sonstiges
+
+- „Konfigurieren“ öffnet zuerst ein Menü. Die bisherigen Felder stehen unter „Einstellungen ändern“.
+- Die Preisdatei wird bei unveränderten Preisen höchstens einmal am Tag geschrieben. Das schont SD-Karten.
+- Entfernst du die Integration während einer Berechnung, bleiben keine Dateien mehr zurück.
+
 ## 0.5.1
 
 Fehlerbehebungen. Installiere diese Version, bevor du auf Home Assistant 2027.1 aktualisierst. Läuft 2027.1 schon, holt 0.5.1 die fehlenden Stunden nach.

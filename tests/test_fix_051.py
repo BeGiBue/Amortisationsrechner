@@ -74,8 +74,8 @@ async def test_dashboard_formats(hass: HomeAssistant, data) -> None:
     with _dashboard(data):
         stats = await async_get_energy_stats(hass)
     assert stats.solar == ["sensor.pv"]
-    assert [f.stat_energy for f in stats.grid_import] == ["sensor.grid_in"]
-    assert [f.stat_energy for f in stats.grid_export] == ["sensor.grid_out"]
+    assert stats.grid_import == ["sensor.grid_in"]
+    assert stats.grid_export == ["sensor.grid_out"]
     assert stats.battery_discharge == ["sensor.bat_out"]
     assert stats.battery_charge == ["sensor.bat_in"]
     assert stats.home == "sensor.house"
@@ -125,7 +125,7 @@ async def test_unit_change_with_old_statistics(ha, hass: HomeAssistant, freezer)
     await async_wait_recording_done(hass)
     entry = await _entry(hass, price_import_entity="sensor.preis", price_from=_since())
     assert _total(hass) == pytest.approx(48 * (0.6 * 0.25 + 0.032), abs=0.01)
-    assert set(entry.runtime_data._prices["import"].values()) == {0.25}
+    assert set(entry.runtime_data._prices["sensor.preis"].values()) == {0.25}
 
 
 async def test_unit_change_within_history(ha, hass: HomeAssistant, freezer) -> None:
@@ -188,7 +188,10 @@ def test_parse_number() -> None:
         {"daily": {"2026-12-01": None}},
         {"daily": {"kein Datum": 1.0}},
         {"daily": []},
-        {"processed_until": "gestern"},
+        {"valued_until": "gestern"},
+        {"value_from": "gestern"},
+        {"firsts": {"house": {"ids": []}}},
+        {"high_prices": {"import": {"price": 3}}},
         {"source_counts": None},
         {"signature": None},
         {"installed_at": None},
@@ -212,15 +215,15 @@ async def test_damaged_price_file_keeps_valid_entries(ha, hass: HomeAssistant) -
     start = await _base(hass, 48)
     entry = await _entry(hass, price_import_entity="input_number.weg", price_from=_since())
     good = str(int(start.timestamp()))
-    await entry.runtime_data._price_store.async_save(
+    await entry.runtime_data._price_store._store.async_save(
         {"import": {good: 0.2, "abc": 0.3, "3600": None}, "export": "kaputt"}
     )
+    entry.runtime_data._price_store._closed = True
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert entry.state is ConfigEntryState.LOADED
-    assert entry.runtime_data._prices["import"][good] == 0.2
-    assert "abc" not in entry.runtime_data._prices["import"]
-    assert entry.runtime_data._prices["export"] == {}
+    assert entry.runtime_data._prices["input_number.weg"][good] == 0.2
+    assert "abc" not in entry.runtime_data._prices["input_number.weg"]
 
 
 def test_valid_state_from_050_is_accepted() -> None:
@@ -299,7 +302,7 @@ async def test_oversized_attributes_use_current_unit(ha, hass: HomeAssistant, fr
     assert _total(hass) == pytest.approx(48 * (0.6 * 0.085 + 0.032), abs=0.01)
 
 
-@pytest.mark.parametrize("key", ["processed_until", "history_start", "installed_at"])
+@pytest.mark.parametrize("key", ["installed_at"])
 async def test_impossible_timestamp_is_rebuilt(ha, hass: HomeAssistant, key) -> None:
     await _base(hass, 48)
     entry = await _entry(hass)
