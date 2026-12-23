@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date
 from typing import Any
 
 import voluptuous as vol
@@ -28,7 +29,7 @@ from .const import (
     DOMAIN,
 )
 from .energy_source import async_get_energy_stats
-from .labels import component_label, correction_label, month_label
+from .labels import component_label, correction_label, day_label, month_label
 
 
 def _euro(step: float = 0.01) -> selector.NumberSelector:
@@ -184,11 +185,78 @@ class PVAmortisationOptionsFlow(OptionsFlow):
                 for key in (CONF_PRICE_CORRECTIONS, CONF_PRICE_COMPONENTS)
                 if (items := self._current.get(key))
             }
-            return self.async_create_entry(data={**user_input, **lists})
+            self._pending = {**user_input, **lists}
+            return self._ask_about_components()
         return self.async_show_form(
             step_id="settings",
             data_schema=self.add_suggested_values_to_schema(SCHEMA, self._current),
         )
+
+    def _ask_about_components(self) -> ConfigFlowResult:
+        """Fragt nach einem Wechsel der Entität, ob Aufschläge und Gebühren weiter gelten.
+
+        Sonst kämen sie zu einem Endpreis hinzu, oder die Gebühr liefe nach dem
+        Ende der Direktvermarktung weiter.
+        """
+        new, old = self._pending, self._current
+        items = new.get(CONF_PRICE_COMPONENTS) or []
+        price_from = new.get(CONF_PRICE_FROM)
+        self._end_day = dt_util.now().date()
+        if price_from and price_from != old.get(CONF_PRICE_FROM):
+            self._end_day = date.fromisoformat(price_from)
+        self._to_ask = [
+            kind
+            for kind, key in (
+                ("import", CONF_PRICE_IMPORT_ENTITY), ("export", CONF_PRICE_EXPORT_ENTITY)
+            )
+            if old.get(key)
+            and new.get(key) != old[key]
+            and components.active_components(items, kind, self._end_day)
+        ]
+        return self._next_question()
+
+    def _next_question(self) -> ConfigFlowResult:
+        if not self._to_ask:
+            return self.async_create_entry(data=self._pending)
+        kind = self._to_ask[0]
+        active = components.active_components(
+            self._pending[CONF_PRICE_COMPONENTS], kind, self._end_day
+        )
+        return self.async_show_form(
+            step_id=f"{kind}_entity_changed",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("keep"): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=["end", "keep"], translation_key=f"{kind}_components"
+                        )
+                    )
+                }
+            ),
+            description_placeholders={
+                "entries": "\n".join(f"- {component_label(c, self._german)}" for c in active),
+                "day": day_label(self._end_day.isoformat(), self._german),
+            },
+        )
+
+    def _answer(self, kind: str, user_input: dict[str, Any] | None) -> ConfigFlowResult:
+        if user_input is not None:
+            if user_input["keep"] == "end":
+                self._pending[CONF_PRICE_COMPONENTS] = components.end_components(
+                    self._pending[CONF_PRICE_COMPONENTS], kind, self._end_day
+                )
+            self._to_ask.remove(kind)
+        return self._next_question()
+
+    async def async_step_import_entity_changed(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self._answer("import", user_input)
+
+    async def async_step_export_entity_changed(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self._answer("export", user_input)
 
     async def async_step_add_correction(
         self, user_input: dict[str, Any] | None = None
@@ -260,6 +328,13 @@ class PVAmortisationOptionsFlow(OptionsFlow):
             options.append("remove_component")
         return self.async_show_menu(step_id="market_price", menu_options=options)
 
+    def _entity_ever_used(self, side: str) -> bool:
+        key = CONF_PRICE_IMPORT_ENTITY if side == "import" else CONF_PRICE_EXPORT_ENTITY
+        if self._current.get(key):
+            return True
+        coordinator = getattr(self.config_entry, "runtime_data", None)
+        return coordinator is not None and coordinator.entity_ever_used(side)
+
     def _add_component(
         self,
         kind: str,
@@ -267,14 +342,24 @@ class PVAmortisationOptionsFlow(OptionsFlow):
         user_input: dict[str, Any] | None,
         errors: dict[str, str] | None = None,
     ) -> ConfigFlowResult:
+        errors = errors or {}
+        # Die Gebühr zählt immer, alles andere nur mit einer Preis-Entität
+        side = kind.split("_")[0]
+        if kind != components.EXPORT_FEE and not self._entity_ever_used(side):
+            return self.async_abort(reason=f"no_{side}_entity")
         if user_input is not None and not errors:
-            items = components.add_component(self._components, {"type": kind, **user_input})
-            return self._save(CONF_PRICE_COMPONENTS, items)
+            new = {"type": kind, **user_input}
+            if new in self._components:
+                errors["base"] = "duplicate"
+            else:
+                return self._save(
+                    CONF_PRICE_COMPONENTS, components.add_component(self._components, new)
+                )
         suggested = user_input or {"start": dt_util.now().date().isoformat()}
         return self.async_show_form(
             step_id=kind,
             data_schema=self.add_suggested_values_to_schema(schema, suggested),
-            errors=errors or {},
+            errors=errors,
         )
 
     async def async_step_import_surcharge(
@@ -286,6 +371,8 @@ class PVAmortisationOptionsFlow(OptionsFlow):
                 errors["end"] = "end_before_start"
             if bool(user_input.get("time_from")) != bool(user_input.get("time_to")):
                 errors["time_to"] = "time_incomplete"
+            elif user_input.get("time_from") and user_input["time_from"] == user_input["time_to"]:
+                errors["time_to"] = "time_equal"
         return self._add_component(
             components.IMPORT_SURCHARGE, SURCHARGE_SCHEMA, user_input, errors
         )

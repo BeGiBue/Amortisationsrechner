@@ -37,6 +37,48 @@ def add_component(items: list[dict[str, Any]], new: dict[str, Any]) -> list[dict
     return [*items, new]
 
 
+def active_components(
+    items: list[dict[str, Any]], kind: str, day: date
+) -> list[dict[str, Any]]:
+    """Einträge für "import" oder "export", die an diesem Tag oder später noch gelten."""
+    key = day.isoformat()
+    active = [
+        item
+        for item in items
+        if kind == "import"
+        and item["type"] == IMPORT_SURCHARGE
+        and (item.get("end") or "9999-12-31") >= key
+    ]
+    for step in (IMPORT_VAT,) if kind == "import" else (EXPORT_DEDUCTION, EXPORT_FEE):
+        entries = sorted(
+            (item for item in items if item["type"] == step), key=lambda item: item["start"]
+        )
+        current = [item for item in entries if item["start"] <= key][-1:]
+        later = [item for item in entries if item["start"] > key]
+        active += [item for item in current + later if item["value"]]
+    return active
+
+
+def end_components(
+    items: list[dict[str, Any]], kind: str, day: date
+) -> list[dict[str, Any]]:
+    """Beendet diese Einträge so, dass sie ab `day` nicht mehr gelten."""
+    key, last = day.isoformat(), (day - timedelta(days=1)).isoformat()
+    active = active_components(items, kind, day)
+    result = []
+    for item in items:
+        if item in active:
+            if item["start"] >= key:
+                continue
+            if item["type"] == IMPORT_SURCHARGE:
+                item = {**item, "end": last}
+        result.append(item)
+    for step in {item["type"] for item in active} - {IMPORT_SURCHARGE}:
+        if any(item["type"] == step and item["start"] < key for item in result):
+            result = add_component(result, {"type": step, "value": 0, "start": key})
+    return result
+
+
 class PriceComponents:
     """Wertet die Einträge für einzelne Stunden und Tage aus."""
 

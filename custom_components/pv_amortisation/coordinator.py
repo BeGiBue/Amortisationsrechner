@@ -374,6 +374,10 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         self._known_price_from = price_from
         return changed
 
+    def entity_ever_used(self, kind: str) -> bool:
+        """True, wenn für diese Preisart je eine Preis-Entität gewählt war."""
+        return any(step[1] for step in self._entity_steps[kind])
+
     @property
     def own_prices_from(self) -> float | None:
         """Beginn der aktuell gewählten Preis-Entitäten (der frühere)."""

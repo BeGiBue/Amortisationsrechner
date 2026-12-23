@@ -263,6 +263,100 @@ async def test_dialogs(ha, hass: HomeAssistant, freezer) -> None:
     await hass.async_block_till_done(wait_background_tasks=True)
 
 
+async def test_duplicate_and_equal_times(ha, hass: HomeAssistant, freezer) -> None:
+    entry = await _market(hass, freezer)
+    values = {"value": 8, "start": _since()}
+    await _add(hass, entry, "import_surcharge", **values)
+    result = await _add(hass, entry, "import_surcharge", **values)
+    assert result["errors"] == {"base": "duplicate"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**values, "time_from": "08:00:00", "time_to": "08:00:00"}
+    )
+    assert result["errors"] == {"time_to": "time_equal"}
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_entries_need_an_entity(ha, hass: HomeAssistant, freezer) -> None:
+    """Ohne Preis-Entität bliebe der Eintrag ohne Wirkung. Die Gebühr zählt immer."""
+    freezer.move_to(dt_util.start_of_local_day() + timedelta(hours=12, minutes=30))
+    await _recent(hass, hours=48)
+    entry = await _entry(hass)
+    for choice in ("import_surcharge", "import_vat", "export_premium", "export_deduction"):
+        result = await _menu(hass, entry, "market_price")
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"next_step_id": choice}
+        )
+        assert result["type"] == "abort"
+        assert result["reason"] == f"no_{choice.split('_')[0]}_entity"
+    result = await _add(hass, entry, "export_fee", value=2, start=_since())
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+@pytest.mark.parametrize("answer", ["end", "keep"])
+async def test_new_entity_asks_about_entries(ha, hass: HomeAssistant, freezer, answer) -> None:
+    """Wechsel zu Endpreisen: alte Tage behalten die Aufschläge, neue nur auf Wunsch."""
+    since = _since()
+    today = dt_util.now().date().isoformat()
+    items = [
+        {"type": pc.IMPORT_VAT, "value": 19, "start": since},
+        _surcharge(15) | {"start": since},
+        {"type": pc.EXPORT_DEDUCTION, "value": 1, "start": since},
+        {"type": pc.EXPORT_FEE, "value": 3, "start": since},
+    ]
+    entry = await _market(hass, freezer, price_components=items)
+    _import_mean(hass, "sensor.endpreis", "ct/kWh", 10.0,
+                 dt_util.utcnow().replace(minute=0, second=0) - timedelta(hours=48))
+    await async_wait_recording_done(hass)
+    before = dict(entry.runtime_data._state["daily"])
+    result = await _menu(hass, entry, "settings")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"investment": 5000, "start_savings": 0, "price_import": 30, "price_export": 8,
+         "price_import_entity": "sensor.endpreis", "price_from": today},
+    )
+    assert result["step_id"] == "import_entity_changed"
+    assert "19" in result["description_placeholders"]["entries"]
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"keep": answer})
+    assert result["step_id"] == "export_entity_changed"  # Feld geleert, Gebühr liefe weiter
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"keep": answer})
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done(wait_background_tasks=True)
+    after = entry.runtime_data._state["daily"]
+    assert {d: after[d] for d in before if d < today} == pytest.approx(
+        {d: v for d, v in before.items() if d < today}
+    )
+    active = pc.active_components(
+        entry.options["price_components"], "import", dt_util.now().date()
+    )
+    assert bool(active) is (answer == "keep")
+    hours = entry.runtime_data._state["day_counts"][today]["import_sensor"]
+    price = 0.10 if answer == "end" else 0.269
+    export = entry.runtime_data._state["day_counts"][today]
+    assert "export_sensor" not in export or export["export_sensor"] <= hours
+    c = pc.PriceComponents(entry.options["price_components"])
+    assert c.import_price(0.10, _at(12, day=today)) == pytest.approx(price)
+    fees = c.fees(dt_util.now().date(), dt_util.now().date())
+    assert bool(fees) is (answer == "keep")
+
+
+def test_end_components() -> None:
+    items = [
+        _surcharge(1), _surcharge(2) | {"start": "2027-02-01"}, _surcharge(3, end="2026-02-01"),
+        {"type": pc.IMPORT_VAT, "value": 19, "start": "2026-01-01"},
+        {"type": pc.IMPORT_VAT, "value": 16, "start": "2027-03-01"},
+        {"type": pc.EXPORT_FEE, "value": 3, "start": "2026-01-01"},
+    ]
+    day = date(2027, 1, 1)
+    ended = pc.end_components(items, "import", day)
+    assert not pc.active_components(ended, "import", day)
+    assert pc.active_components(ended, "export", day)
+    old, new = pc.PriceComponents(items), pc.PriceComponents(ended)
+    for text in ("2026-01-15", "2026-12-31"):
+        assert new.import_price(0.1, _at(9, day=text)) == old.import_price(0.1, _at(9, day=text))
+    assert new.import_price(0.1, _at(9, day="2027-04-01")) == 0.1
+
+
 def test_translations_are_complete() -> None:
     """Alle Dialoge und Menüpunkte haben in beiden Sprachen Texte."""
     base = Path(pc.__file__).parent

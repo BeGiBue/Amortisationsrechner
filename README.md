@@ -65,6 +65,18 @@ Beispiel: Der Börsenpreis ist 10 ct, die Mehrwertsteuer 19 %, die Aufschläge z
 
 Jeder Eintrag gilt ab dem Tag, den du angibst, auch rückwirkend. Mehrwertsteuer, Abzug und Gebühr gelten bis zum nächsten Eintrag derselben Art. Ändert sich ein Aufschlag, beende den alten über *Bezug: Aufschlag beenden* und lege den neuen ab dem nächsten Tag an. So behalten alte Stunden ihren Preis. Löschen wirkt dagegen auch auf die Vergangenheit.
 
+#### In die Direktvermarktung einsteigen
+
+1. Unter *Einstellungen ändern* den Sensor mit dem Börsenpreis als Vergütungs-Entität wählen und zugleich bei „Eigene Preise gelten ab“ den ersten Tag der Direktvermarktung eintragen. Davor gilt weiter deine bisherige Vergütung.
+2. Abzug und monatliche Gebühr ab diesem Tag eintragen.
+3. Nach jeder Abrechnung die Marktprämie des Monats eintragen. Steht dort nur ein Betrag in €, teile ihn durch die eingespeisten kWh und nimm das Ergebnis mal 100.
+
+#### Entität wechseln oder aussteigen
+
+Wählst du eine andere Entität oder leerst das Feld, fragt die Integration, ob die Einträge weiter gelten. Beende sie, wenn die neue Entität den Endpreis liefert oder die Direktvermarktung endet. Wechselst du zu einer neuen Entität, trage zugleich den ersten Tag bei „Eigene Preise gelten ab“ ein, sonst stimmt der Tag des Wechsels nur ungefähr. Leerst du das Feld erst später als am letzten Tag, trage die neue Vergütung für die Tage dazwischen als Zeitraum ein.
+
+Negative Börsenpreise rechnet die Integration mit: Einspeisung mindert dann die Ersparnis. Regelt dein Vermarkter die Anlage in dieser Zeit ab, wird nichts eingespeist und nichts abgezogen.
+
 An der Börse gelten Viertelstundenpreise. Die Integration rechnet mit dem Mittel der Stunde, deshalb weicht das Ergebnis etwas von der Abrechnung ab.
 
 ## Rechnung

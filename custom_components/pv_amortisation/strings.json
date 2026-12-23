@@ -21,8 +21,8 @@
           "start_savings": "Savings from before Home Assistant had data (e.g. from the inverter app).",
           "price_import": "In ct/kWh, greater than 0. Used for hours for which no price entity was selected or the entity never had a value. A new amount applies from the hour you save it. Earlier hours keep their price.",
           "price_export": "In ct/kWh, 0 allowed (no feed-in tariff). Same rules as the electricity price.",
-          "price_import_entity": "Sensor, input_number or number. Takes priority over the fixed price. A new value applies from the hour it changes. If you choose a different entity, it applies from now on. If it should apply from a different day, change \"Own prices apply from\" at the same time. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh.",
-          "price_export_entity": "Same as the electricity price entity.",
+          "price_import_entity": "Sensor, input_number or number. Takes priority over the fixed price. A new value applies from the hour it changes. If you choose a different entity, it applies from now on. If it should apply from a different day, change \"Own prices apply from\" at the same time. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh. If the entity only provides the market price, add VAT and surcharges under Configure → \"Market price\".",
+          "price_export_entity": "Same as the electricity price entity. For direct marketing: select an entity with the market price and enter the first day of direct marketing in \"Own prices apply from\". Then add the premium and fees under Configure → \"Market price\".",
           "price_from": "The selected price entity applies from this day. If you select a different entity at the same time, the old one still applies before it. If only the price of the same entity changed, leave the date as it is, otherwise the fixed price applies before it. Empty = from installing the integration, or from selecting the entity if you add it later. If you clear a date, earlier hours keep their price. Selected the wrong entity? The README explains how to correct it under \"Tarif wechseln\".",
           "feed_in_from": "Before this day, exported energy is valued at 0, whatever the entity or fixed price say (e.g. until grid registration). Empty = always paid."
         }
@@ -66,8 +66,8 @@
           "start_savings": "Savings from before Home Assistant had data (e.g. from the inverter app).",
           "price_import": "In ct/kWh, greater than 0. Used for hours for which no price entity was selected or the entity never had a value. A new amount applies from the hour you save it. Earlier hours keep their price.",
           "price_export": "In ct/kWh, 0 allowed (no feed-in tariff). Same rules as the electricity price.",
-          "price_import_entity": "Sensor, input_number or number. Takes priority over the fixed price. A new value applies from the hour it changes. If you choose a different entity, it applies from now on. If it should apply from a different day, change \"Own prices apply from\" at the same time. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh.",
-          "price_export_entity": "Same as the electricity price entity.",
+          "price_import_entity": "Sensor, input_number or number. Takes priority over the fixed price. A new value applies from the hour it changes. If you choose a different entity, it applies from now on. If it should apply from a different day, change \"Own prices apply from\" at the same time. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh. If the entity only provides the market price, add VAT and surcharges under Configure → \"Market price\".",
+          "price_export_entity": "Same as the electricity price entity. For direct marketing: select an entity with the market price and enter the first day of direct marketing in \"Own prices apply from\". Then add the premium and fees under Configure → \"Market price\".",
           "price_from": "The selected price entity applies from this day. If you select a different entity at the same time, the old one still applies before it. If only the price of the same entity changed, leave the date as it is, otherwise the fixed price applies before it. Empty = from installing the integration, or from selecting the entity if you add it later. If you clear a date, earlier hours keep their price. Selected the wrong entity? The README explains how to correct it under \"Tarif wechseln\".",
           "feed_in_from": "Before this day, exported energy is valued at 0, whatever the entity or fixed price say (e.g. until grid registration). Empty = always paid."
         },
@@ -148,7 +148,7 @@
           "value": "Market premium"
         },
         "data_description": {
-          "value": "In ct/kWh."
+          "value": "In ct/kWh. If it only shows an amount in €, divide it by the kWh exported in that month and multiply the result by 100."
         }
       },
       "export_deduction": {
@@ -184,17 +184,37 @@
       },
       "end_surcharge": {
         "title": "End a surcharge",
-        "description": "The surcharge still applies up to the last day, but not after it.",
+        "description": "The surcharge still applies up to the last day, but not after it. Ended surcharges are no longer listed here. If you chose the wrong day, delete the entry and create it again.",
         "data": {
           "entries": "End these surcharges",
           "end": "Last day"
+        }
+      },
+      "import_entity_changed": {
+        "title": "New electricity price entity",
+        "description": "These entries are still added to the price of the previous entity:\n\n{entries}\n\nWhat applies from {day}?",
+        "data": {
+          "keep": "Surcharges and VAT"
+        }
+      },
+      "export_entity_changed": {
+        "title": "New feed-in tariff entity",
+        "description": "These entries still apply to exports:\n\n{entries}\n\nWhat applies from {day}?",
+        "data": {
+          "keep": "Deduction and fee"
         }
       }
     },
     "error": {
       "end_before_start": "The end is before the start.",
       "price_zero": "The electricity price must be greater than 0.",
-      "time_incomplete": "Enter both times or neither."
+      "time_incomplete": "Enter both times or neither.",
+      "duplicate": "This entry already exists.",
+      "time_equal": "Start and end are the same. For the whole day, leave both times empty."
+    },
+    "abort": {
+      "no_import_entity": "No price entity has been selected for the electricity price yet. This entry only adds to the price of an entity. Select one under \"Change settings\" first. Your fixed price is already the final price.",
+      "no_export_entity": "No price entity has been selected for the feed-in tariff yet. This entry only adds to the price of an entity. Select one under \"Change settings\" first. Your fixed price is already the final price."
     }
   },
   "entity": {
@@ -278,6 +298,18 @@
         "10": "October",
         "11": "November",
         "12": "December"
+      }
+    },
+    "import_components": {
+      "options": {
+        "end": "End them: the new entity provides the final price, or I am going back to the fixed price",
+        "keep": "Keep them: the new entity also only provides the market price"
+      }
+    },
+    "export_components": {
+      "options": {
+        "end": "End them: direct marketing ends, or the new entity already deducts them",
+        "keep": "Keep them: direct marketing continues"
       }
     }
   }

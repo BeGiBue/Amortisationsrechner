@@ -27,7 +27,7 @@ def _number(value: float, german: bool) -> str:
     return text.replace(".", ",") if german else text
 
 
-def _day(value: str, german: bool) -> str:
+def day_label(value: str, german: bool) -> str:
     return date.fromisoformat(value).strftime("%d.%m.%Y") if german else value
 
 
@@ -44,8 +44,8 @@ def correction_label(item: dict[str, Any], german: bool) -> str:
         names = ("Einspeisevergütung", "Feed-in tariff")
     until = "bis" if german else "to"
     return (
-        f"{names[0] if german else names[1]} {_day(item['start'], german)} {until} "
-        f"{_day(item['end'], german)}: {_number(item['price'], german)} ct/kWh"
+        f"{names[0] if german else names[1]} {day_label(item['start'], german)} {until} "
+        f"{day_label(item['end'], german)}: {_number(item['price'], german)} ct/kWh"
     )
 
 
@@ -63,7 +63,7 @@ def component_label(item: dict[str, Any], german: bool) -> str:
     if item.get("month"):
         parts.append(month_label(item["month"], german))
     if item.get("start"):
-        parts.append(f"{'ab' if german else 'from'} {_day(item['start'], german)}")
+        parts.append(f"{'ab' if german else 'from'} {day_label(item['start'], german)}")
     if item.get("end"):
-        parts.append(f"{'bis' if german else 'to'} {_day(item['end'], german)}")
+        parts.append(f"{'bis' if german else 'to'} {day_label(item['end'], german)}")
     return ", ".join(parts)
