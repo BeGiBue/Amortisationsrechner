@@ -12,7 +12,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE
+from homeassistant.const import EntityCategory, PERCENTAGE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -57,7 +57,12 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
-    async_add_entities(PVSensor(coordinator, d) for d in SENSORS)
+    async_add_entities(
+        [
+            *(PVSensor(coordinator, d) for d in SENSORS),
+            *(PVPriceSensor(coordinator, kind) for kind in ("import", "export")),
+        ]
+    )
 
 
 class PVSensor(PVAmortisationEntity, SensorEntity):
@@ -84,3 +89,25 @@ class PVSensor(PVAmortisationEntity, SensorEntity):
         if self.entity_description.key != "savings_total":
             return None
         return self.coordinator.diagnostics
+
+
+class PVPriceSensor(PVAmortisationEntity, SensorEntity):
+    """Preis der letzten gerechneten Stunde, mit Steuer, Aufschlägen und Abzügen."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_native_unit_of_measurement = "ct/kWh"
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, coordinator, kind: str) -> None:
+        super().__init__(coordinator, f"last_price_{kind}")
+        self._kind = kind
+
+    @property
+    def native_value(self) -> float | None:
+        last = self.coordinator.last_price(self._kind)
+        return last["price"] if last else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        last = self.coordinator.last_price(self._kind)
+        return {k: last[k] for k in ("stunde", "quelle")} if last else None

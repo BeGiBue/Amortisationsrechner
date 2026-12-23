@@ -31,6 +31,7 @@ from .calc import (
     clean_price_memory,
     clean_steps,
     convert_price,
+    final_prices,
     corrected_price,
     hour_savings,
     is_entity,
@@ -374,6 +375,17 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         self._known_price_from = price_from
         return changed
 
+    def last_price(self, kind: str) -> dict[str, Any] | None:
+        """Preis der letzten gerechneten Stunde (ct/kWh), Stunde und Herkunft."""
+        last = (self._state or {}).get("last_prices")
+        if not last:
+            return None
+        return {
+            "price": round(last[kind] * 100, 3),
+            "stunde": _local_time(last["start"]).isoformat(),
+            "quelle": last.get(f"{kind}_source"),
+        }
+
     def entity_ever_used(self, kind: str) -> bool:
         """True, wenn für diese Preisart je eine Preis-Entität gewählt war."""
         return any(step[1] for step in self._entity_steps[kind])
@@ -647,6 +659,8 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         for day in [d for d in day_counts if d < keep_from]:
             for key, number in day_counts.pop(day).items():
                 counts[key] = counts.get(key, 0) + number
+        if hours:
+            self._state["last_prices"] = final_prices(hours[-1], cfg)
         self._state.update(
             daily=daily,
             source_counts=counts,

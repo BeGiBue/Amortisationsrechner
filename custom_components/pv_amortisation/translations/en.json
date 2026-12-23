@@ -239,6 +239,12 @@
       },
       "savings_year": {
         "name": "Savings this year"
+      },
+      "last_price_import": {
+        "name": "Last used electricity price"
+      },
+      "last_price_export": {
+        "name": "Last used feed-in tariff"
       }
     },
     "button": {

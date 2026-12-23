@@ -104,6 +104,7 @@ Entscheider jeweils Projektinhaber, Status gültig, soweit nicht anders angegebe
 | #11 | Börsenpreis im Bezug | Mehrwertsteuer in % auf den Preis der Entität, dazu Aufschläge in ct/kWh (brutto), auch mehrere, je Uhrzeit und mit optionalem Zeitraum im Jahr. Grundpreis zählt nicht | Entscheidung vom 23.12.2026: dynamische Tarife allgemein unterstützen | Gilt nur für Stunden mit Preis-Entität |
 | #11 | Direktvermarktung | Marktprämie je Monat eintragen, Abzug in ct/kWh, monatliche Gebühr anteilig je Tag | Entscheidung vom 23.12.2026 | Die Prämie fehlt, bis sie eingetragen ist |
 | #11 | Einzelheiten der Einträge | Zeitraum im Jahr als Auswahl von Monaten. Jeder Eintrag hat einen Beginn und kann rückwirkend gelten. Nur Stunden mit Preis-Entität, die Gebühr immer. Beim Wechsel der Entität fragt die Integration, ob die Einträge weiter gelten | Vom Agent vorgeschlagen | Freigabe offen (Pull Request #12) |
+| #11 | Fertigen Preis anzeigen | Zwei Diagnose-Sensoren mit Strompreis und Vergütung der letzten gerechneten Stunde | Zustimmung des Inhabers vom 23.12.2026; Form als Sensor vom Agent gewählt | Zwei Entitäten mehr, Tippfehler fallen sofort auf |
 | #11 | Viertelstunden | Börsenpreise je Viertelstunde rechnen, in eigener Version 0.8.0 | Entscheidung vom 23.12.2026, Aufteilung mit Freigabe von 0.7.0 | Nur für neue Daten. Bis dahin gilt das Stundenmittel |
 | #11 | Speicherbedarf | Festplatte ist unkritisch, der Arbeitsspeicher soll klein bleiben | Vorgabe vom 23.12.2026 | Viertelstunden nur für die letzten Tage im Arbeitsspeicher halten |
 

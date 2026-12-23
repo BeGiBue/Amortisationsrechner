@@ -63,6 +63,8 @@ Die Einträge gelten nur für Stunden, in denen der Preis aus einer Preis-Entit�
 
 Beispiel: Der Börsenpreis ist 10 ct, die Mehrwertsteuer 19 %, die Aufschläge zusammen 15 ct. Selbst genutzter Strom spart dann 10 × 1,19 + 15 = 26,9 ct/kWh.
 
+Ob alles stimmt, siehst du an „Zuletzt genutzter Strompreis“ und „Zuletzt genutzte Einspeisevergütung“. Dort steht der fertige Preis der letzten gerechneten Stunde.
+
 Jeder Eintrag gilt ab dem Tag, den du angibst, auch rückwirkend. Mehrwertsteuer, Abzug und Gebühr gelten bis zum nächsten Eintrag derselben Art. Ändert sich ein Aufschlag, beende den alten über *Bezug: Aufschlag beenden* und lege den neuen ab dem nächsten Tag an. So behalten alte Stunden ihren Preis. Löschen wirkt dagegen auch auf die Vergangenheit.
 
 #### In die Direktvermarktung einsteigen
@@ -124,6 +126,7 @@ Nicht berücksichtigt: Wartung, Versicherung, Degradation, Finanzierung.
 | Restbetrag | € bis zur Amortisation |
 | Voraussichtlich amortisiert am | Prognose, nach der Amortisation das tatsächliche Datum |
 | Ersparnis heute / diesen Monat / dieses Jahr | € |
+| Zuletzt genutzter Strompreis / zuletzt genutzte Einspeisevergütung | In ct/kWh, mit Steuer, Aufschlägen und Abzügen. Gilt für die letzte gerechnete Stunde (Attribut `stunde`), steht unter „Diagnose“ |
 | Neu berechnen (Button) | Liest alle Stunden neu aus der Statistik, die Preise bleiben (siehe „Funktionsweise“) |
 
 Attribute von „Ersparnis gesamt“:
@@ -134,6 +137,8 @@ Attribute von „Ersparnis gesamt“:
 | `preisquellen_stunden` | Zahl der Stunden je Preis und Formel, siehe nächste Tabelle |
 | `gemerkte_preise_stunden` | Stunden mit gemerktem Preis je Preisart |
 | `berechnung_laeuft` | `true`, solange die Historie noch gerechnet wird |
+
+Das Attribut `quelle` der beiden Preis-Sensoren nennt die Herkunft: `fixed`, `sensor`, `corrected` oder `before_feed_in`, Bedeutung wie in der nächsten Tabelle.
 
 | Schlüssel in `preisquellen_stunden` | Bedeutung |
 |---|---|

@@ -8,6 +8,7 @@ Börsenpreise für Bezug und Einspeisung. Nutzt du einen Festpreis oder liefert 
 - Für die Direktvermarktung kannst du die Marktprämie je Monat, einen Abzug je kWh und eine monatliche Gebühr eintragen.
 - Jeder Eintrag hat einen Beginn und wirkt auf Wunsch auch rückwirkend.
 - Wechselst du die Preis-Entität, fragt die Integration, ob Aufschläge und Gebühren weiter gelten.
+- Zwei neue Sensoren unter „Diagnose“ zeigen den fertigen Strompreis und die fertige Vergütung der letzten gerechneten Stunde.
 - Gerechnet wird weiter mit dem Mittel der Stunde. An der Börse gelten Viertelstundenpreise, deshalb kann das Ergebnis etwas von deiner Abrechnung abweichen.
 
 Nach dem Update werden alle Stunden einmal neu bewertet. Zurück zu 0.6.0 geht, die neuen Einträge rechnet 0.6.0 aber nicht mit. Speicherst du dort die Einstellungen, gehen sie verloren.

@@ -99,12 +99,6 @@ def hour_prices(h: HourData, cfg: PriceSettings, st: PriceState) -> tuple[float,
     else:
         ep = cfg.fixed_export if h.fixed_export_price is None else h.fixed_export_price
         st.count("export_fixed")
-    return ip, ep
-
-
-def hour_savings(h: HourData, cfg: PriceSettings, st: PriceState) -> float:
-    """Ersparnis einer Stunde in €."""
-    ip, ep = hour_prices(h, cfg, st)
     if (
         cfg.feed_in_from is not None
         and h.start < cfg.feed_in_from
@@ -112,6 +106,23 @@ def hour_savings(h: HourData, cfg: PriceSettings, st: PriceState) -> float:
     ):
         ep = 0.0  # Einspeisung vor Beginn der Vergütung bringt nichts
         st.count("export_before_feed_in")
+    return ip, ep
+
+
+def final_prices(h: HourData, cfg: PriceSettings) -> dict[str, Any]:
+    """Preise (€/kWh), mit denen die Stunde bewertet wurde, und woher sie kommen."""
+    st = PriceState()
+    ip, ep = hour_prices(h, cfg, st)
+    sources = {}
+    for key in st.source_counts:  # die letzte Zählung je Preisart entscheidet
+        kind, _, source = key.partition("_")
+        sources[f"{kind}_source"] = source
+    return {"start": h.start, "import": ip, "export": ep, **sources}
+
+
+def hour_savings(h: HourData, cfg: PriceSettings, st: PriceState) -> float:
+    """Ersparnis einer Stunde in €."""
+    ip, ep = hour_prices(h, cfg, st)
     self_kwh, how = h.self_consumption_checked()
     st.count(how)
     return self_kwh * ip + h.grid_export * ep
@@ -269,6 +280,13 @@ def is_valid_state(stored: Any) -> bool:
     if stored.get("valued_until") is not None and not is_timestamp(stored["valued_until"]):
         return False
     if stored.get("value_from") is not None and not _is_day(stored["value_from"]):
+        return False
+    last = stored.get("last_prices")
+    if last is not None and not (
+        isinstance(last, dict)
+        and is_timestamp(last.get("start"))
+        and all(is_number(last.get(kind)) for kind in ("import", "export"))
+    ):
         return False
     for key, valid in (
         ("day_counts", lambda v: isinstance(v, dict) and all(is_number(n) for n in v.values())),

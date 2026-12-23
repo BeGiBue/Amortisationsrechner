@@ -19,7 +19,7 @@ from custom_components.pv_amortisation.labels import component_label
 
 from .test_060 import _menu, _next_hours, _recent, _set_options
 from .test_fix_051 import _since
-from .test_integration import _import_mean
+from .test_integration import _import_mean, _value
 from .test_nacharbeit import _entry, _total
 
 DAY = "2026-12-23"
@@ -157,6 +157,11 @@ async def test_components_in_total(ha, hass: HomeAssistant, freezer) -> None:
     await _set_options(hass, entry, price_components=items)
     priced = 47 * (0.6 * 0.269 + 0.4 * 0.06)
     assert _total(hass) == pytest.approx(priced, abs=0.01)
+    price = _value(hass, "last_price_import")
+    assert float(price.state) == pytest.approx(26.9)
+    assert price.attributes["quelle"] == "sensor"
+    assert price.attributes["unit_of_measurement"] == "ct/kWh"
+    assert float(_value(hass, "last_price_export").state) == pytest.approx(6.0)
     # Gemerkt bleibt der Preis der Entität ohne Aufschläge
     assert set(entry.runtime_data._prices["sensor.bezug"].values()) == {0.1}
     # Wiederholte Läufe und "Neu berechnen" rechnen nichts doppelt
@@ -181,6 +186,16 @@ async def test_final_prices_stay_unchanged(ha, hass: HomeAssistant, freezer) -> 
         {"kind": "import", "start": _since(), "end": "2099-01-01", "price": 30}
     ])
     assert _total(hass) == pytest.approx(before)
+
+
+async def test_last_price_without_entity(ha, hass: HomeAssistant) -> None:
+    await _recent(hass, hours=48)
+    entry = await _entry(hass, feed_in_from="2099-01-01")
+    price, export = _value(hass, "last_price_import"), _value(hass, "last_price_export")
+    assert (price.state, price.attributes["quelle"]) == ("30.0", "fixed")
+    assert (export.state, export.attributes["quelle"]) == ("0.0", "before_feed_in")
+    until = dt_util.utc_from_timestamp(entry.runtime_data._ledger.until)
+    assert dt_util.parse_datetime(price.attributes["stunde"]) == until - timedelta(hours=1)
 
 
 async def test_monthly_fee(ha, hass: HomeAssistant, freezer) -> None:
