@@ -94,6 +94,7 @@ Entscheider jeweils Projektinhaber, Status gültig.
 | #8 | Automatisches Release | Workflow wie bei SkyRC MC3000: neue Version auf `main` wird nach bestandenen Prüfungen veröffentlicht, Tag mit `v` | Wunsch des Inhabers vom 23.12.2026 | Jedes Zusammenführen veröffentlicht die Version auf `main`, wenn es zu ihr noch kein Release gibt. HACS installiert nur noch Releases |
 | #8 | Lizenz | AGPL-3.0-only wie SkyRC MC3000 | Wunsch des Inhabers vom 23.12.2026 | Wer eine geänderte Fassung weitergibt oder über ein Netz anbietet, muss deren Quellcode offenlegen |
 | #8 | Icon | Solarmodul mit aufgehender Sonne nach dem Brand Book; die hellen Felder füllen das Modul wie ein Fortschrittsbalken | Wunsch „passend zu meinem Brand Repo“; Motiv vom Agent entworfen | Motiv in Prüfung, Freigabe durch den Inhaber mit dem Zusammenführen von #9 |
+| #8 | `main` in HACS | Ausblenden (`hide_default_branch`) | HACS lädt die ZIP-Datei aus einem Release, für `main` gibt es keine; Zustimmung des Inhabers vom 23.12.2026 | HACS bietet nur Releases an |
 
 ## Fortschreibung
 
