@@ -12,6 +12,7 @@ Fehlerbehebungen. Installiere diese Version, bevor du auf Home Assistant 2027.1 
 - Nach einem Neustart rechnet die Integration erst, wenn Home Assistant vollständig gestartet ist.
 - Ungültige Preise wie `nan` überspringt die Integration. Es gilt der Preis davor.
 - Eine beschädigte Speicherdatei verhindert den Start nicht mehr. Die Integration rechnet dann neu und schreibt eine Warnung ins Protokoll. Gültige gemerkte Preise bleiben erhalten.
+- Die Integration hat ein eigenes Icon und steht unter der Lizenz AGPL-3.0-only.
 
 ## 0.5.0
 

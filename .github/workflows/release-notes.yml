@@ -1,0 +1,37 @@
+name: Release-Notes
+
+# Sets the text of every GitHub release to its section in CHANGELOG.md.
+# Started by hand only: Actions -> Release-Notes -> Run workflow.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Release-Texte aus CHANGELOG.md übernehmen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'EOF'
+          import re, subprocess
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          sections = dict(re.findall(r"^## (\S+)\n\n(.*?)(?=\n## |\Z)", text, re.S | re.M))
+          tags = subprocess.run(
+              ["gh", "release", "list", "--limit", "200", "--json", "tagName", "-q", ".[].tagName"],
+              capture_output=True, text=True, check=True,
+          ).stdout.split()
+          for tag in tags:
+              body = sections.get(tag.removeprefix("v"))
+              if body is None:
+                  print(f"{tag}: kein Abschnitt, bleibt wie er ist")
+                  continue
+              open("notes.md", "w", encoding="utf-8").write(body.strip() + "\n")
+              subprocess.run(["gh", "release", "edit", tag, "--notes-file", "notes.md"], check=True)
+              print(f"{tag}: aktualisiert")
+          EOF

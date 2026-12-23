@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="t">
+  <title id="t">PV Amortisation</title>
+  <circle cx="256" cy="256" r="232" fill="#0a6070"/>
+  <path d="M256 92 V116 M174 126 L191 143 M338 126 L321 143" fill="none" stroke="#f59e0b" stroke-width="16" stroke-linecap="round"/>
+  <path d="M196 216 A60 60 0 0 1 316 216 Z" fill="#f59e0b"/>
+  <rect x="132" y="212" width="248" height="200" rx="22" fill="#ffffff"/>
+  <g fill="#0a6070">
+    <rect x="147" y="227" width="66" height="50" rx="9"/>
+    <rect x="223" y="227" width="66" height="50" rx="9"/>
+    <rect x="147" y="287" width="66" height="50" rx="9"/>
+  </g>
+  <g fill="#8fd3f4">
+    <rect x="299" y="227" width="66" height="50" rx="9"/>
+    <rect x="223" y="287" width="66" height="50" rx="9"/>
+    <rect x="299" y="287" width="66" height="50" rx="9"/>
+    <rect x="147" y="347" width="66" height="50" rx="9"/>
+    <rect x="223" y="347" width="66" height="50" rx="9"/>
+    <rect x="299" y="347" width="66" height="50" rx="9"/>
+  </g>
+</svg>
