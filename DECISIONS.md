@@ -76,6 +76,17 @@ Entscheider jeweils Projektinhaber, Status gültig, Bezug Issue #2.
 | Speicherdateien | Beim Entfernen der Integration werden Rechenstand und Preisdatei gelöscht | Entscheidung 19.12.2026 | – |
 | Release | Version 0.5.0 nach Abschluss der Prüfung veröffentlichen | Entscheidung 19.12.2026 | Erstes GitHub-Release; HACS bietet danach Releases an |
 
+## Einträge ab 23.12.2026 (nach dem Review von 0.5.0)
+
+Entscheider jeweils Projektinhaber, Status gültig.
+
+| Issue | Fragestellung | Entscheidung | Begründung | Auswirkung |
+|---|---|---|---|---|
+| #5 | Reihenfolge nach dem Review | Erst 0.5.1 mit Fehlerbehebungen (HA 2027.1, Absturz bei kleiner Ersparnis, falsch gelesene Preise), danach 0.6.0 | HA 2027.1 erscheint voraussichtlich am 6. Januar | Zwei Updates |
+| #6 | Neuer Festpreis oder andere Preis-Entität | Bereits berechnete Stunden behalten ihren Preis, auch nach „Neu berechnen“; Funktion „gemerkte Preise verwerfen“ für Korrekturen | Beschluss „Preisänderung gilt ab Zeitpunkt der Änderung“ | Größere Preisdatei; Umsetzung in 0.6.0 |
+| #6 | Zähler mit fehlenden Daten | Hinweis bei später gestartetem Netzzähler, letzte 3 Tage immer neu rechnen, Hinweis nach 24 Stunden ohne Werte | Die Ersparnis war in Tests ohne Hinweis falsch | Umsetzung in 0.6.0 |
+| #6 | Prognose im ersten Jahr | „Voraussichtlich amortisiert am“ mit Attribut „vorläufig“, bis 365 Tage Daten da sind | Mit Winterwerten springt das Datum um Jahre | Umsetzung in 0.6.0 |
+
 ## Fortschreibung
 
 Für jeden neuen wesentlichen Beschluss einen eigenen Eintrag ergänzen: Datum, Issue, Fragestellung, Entscheidung, Begründung, Auswirkung, Entscheider, Status. Bei Änderungen frühere Einträge erhalten und Status aktualisieren.
