@@ -91,9 +91,9 @@ Entscheider jeweils Projektinhaber, Status gültig.
 | #6 | Neuer Festpreis oder andere Preis-Entität | Bereits berechnete Stunden behalten ihren Preis, auch nach „Neu berechnen“; Funktion „gemerkte Preise verwerfen“ für Korrekturen | Beschluss „Preisänderung gilt ab Zeitpunkt der Änderung“ | Größere Preisdatei; Umsetzung in 0.6.0 |
 | #6 | Zähler mit fehlenden Daten | Hinweis bei später gestartetem Netzzähler, letzte 3 Tage immer neu rechnen, Hinweis nach 24 Stunden ohne Werte | Die Ersparnis war in Tests ohne Hinweis falsch | Umsetzung in 0.6.0 |
 | #6 | Prognose im ersten Jahr | „Voraussichtlich amortisiert am“ mit Attribut „vorläufig“, bis 365 Tage Daten da sind | Mit Winterwerten springt das Datum um Jahre | Umsetzung in 0.6.0 |
-| #8 | Automatisches Release | Workflow wie bei SkyRC MC3000: neue Version auf `main` wird nach bestandenen Prüfungen veröffentlicht, Tag mit `v` | Wunsch des Inhabers vom 23.12.2026 | Zusammenführen einer neuen Versionsnummer veröffentlicht sie |
+| #8 | Automatisches Release | Workflow wie bei SkyRC MC3000: neue Version auf `main` wird nach bestandenen Prüfungen veröffentlicht, Tag mit `v` | Wunsch des Inhabers vom 23.12.2026 | Jedes Zusammenführen veröffentlicht die Version auf `main`, wenn es zu ihr noch kein Release gibt. HACS installiert nur noch Releases |
 | #8 | Lizenz | AGPL-3.0-only wie SkyRC MC3000 | Wunsch des Inhabers vom 23.12.2026 | Wer eine geänderte Fassung weitergibt oder über ein Netz anbietet, muss deren Quellcode offenlegen |
-| #8 | Icon | Solarmodul mit aufgehender Sonne nach dem Brand Book; die hellen Felder füllen das Modul wie ein Fortschrittsbalken | Wunsch „passend zu meinem Brand Repo“; Motiv vom Agent entworfen | Freigabe des Motivs mit dem Zusammenführen |
+| #8 | Icon | Solarmodul mit aufgehender Sonne nach dem Brand Book; die hellen Felder füllen das Modul wie ein Fortschrittsbalken | Wunsch „passend zu meinem Brand Repo“; Motiv vom Agent entworfen | Motiv in Prüfung, Freigabe durch den Inhaber mit dem Zusammenführen von #9 |
 
 ## Fortschreibung
 

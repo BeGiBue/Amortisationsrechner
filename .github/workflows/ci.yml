@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.13 prüft gegen ein älteres Home Assistant, 3.14 gegen das aktuelle.
+        # 3.13 prüft gegen ein älteres Home Assistant, 3.14 gegen ein neueres.
         python-version: ["3.13", "3.14"]
     steps:
       - uses: actions/checkout@v7
@@ -26,6 +26,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install pytest-homeassistant-custom-component
+          python scripts/install_test_deps.py
       - name: Tests
         run: python -m pytest -q
 
@@ -38,6 +39,16 @@ jobs:
   hacs:
     runs-on: ubuntu-latest
     steps:
-      - uses: hacs/action@main
+      - id: first
+        uses: hacs/action@main
+        continue-on-error: true
+        with:
+          category: integration
+      # GitHub erkennt z. B. eine neue Lizenz auf main erst nach kurzer Zeit.
+      # Der zweite Versuch entscheidet.
+      - if: steps.first.outcome == 'failure'
+        run: sleep 60
+      - if: steps.first.outcome == 'failure'
+        uses: hacs/action@main
         with:
           category: integration
