@@ -201,9 +201,15 @@ class PVAmortisationOptionsFlow(OptionsFlow):
         new, old = self._pending, self._current
         items = new.get(CONF_PRICE_COMPONENTS) or []
         price_from = new.get(CONF_PRICE_FROM)
-        self._end_day = dt_util.now().date()
-        if price_from and price_from != old.get(CONF_PRICE_FROM):
-            self._end_day = date.fromisoformat(price_from)
+        today = dt_util.now().date()
+        dated = price_from and price_from != old.get(CONF_PRICE_FROM)
+        # Eine neue Entität gilt ab dem neuen Datum, ein geleertes Feld ab heute
+        self._end_days = {
+            kind: date.fromisoformat(price_from) if dated and new.get(key) else today
+            for kind, key in (
+                ("import", CONF_PRICE_IMPORT_ENTITY), ("export", CONF_PRICE_EXPORT_ENTITY)
+            )
+        }
         self._to_ask = [
             kind
             for kind, key in (
@@ -211,7 +217,7 @@ class PVAmortisationOptionsFlow(OptionsFlow):
             )
             if old.get(key)
             and new.get(key) != old[key]
-            and components.active_components(items, kind, self._end_day)
+            and components.active_components(items, kind, self._end_days[kind])
         ]
         return self._next_question()
 
@@ -220,7 +226,7 @@ class PVAmortisationOptionsFlow(OptionsFlow):
             return self.async_create_entry(data=self._pending)
         kind = self._to_ask[0]
         active = components.active_components(
-            self._pending[CONF_PRICE_COMPONENTS], kind, self._end_day
+            self._pending[CONF_PRICE_COMPONENTS], kind, self._end_days[kind]
         )
         return self.async_show_form(
             step_id=f"{kind}_entity_changed",
@@ -235,7 +241,7 @@ class PVAmortisationOptionsFlow(OptionsFlow):
             ),
             description_placeholders={
                 "entries": "\n".join(f"- {component_label(c, self._german)}" for c in active),
-                "day": day_label(self._end_day.isoformat(), self._german),
+                "day": day_label(self._end_days[kind].isoformat(), self._german),
             },
         )
 
@@ -243,7 +249,7 @@ class PVAmortisationOptionsFlow(OptionsFlow):
         if user_input is not None:
             if user_input["keep"] == "end":
                 self._pending[CONF_PRICE_COMPONENTS] = components.end_components(
-                    self._pending[CONF_PRICE_COMPONENTS], kind, self._end_day
+                    self._pending[CONF_PRICE_COMPONENTS], kind, self._end_days[kind]
                 )
             self._to_ask.remove(kind)
         return self._next_question()

@@ -340,6 +340,25 @@ async def test_new_entity_asks_about_entries(ha, hass: HomeAssistant, freezer, a
     assert bool(fees) is (answer == "keep")
 
 
+async def test_cleared_entity_ends_entries_today(ha, hass: HomeAssistant, freezer) -> None:
+    """Ein geleertes Feld gilt ab heute, auch wenn zugleich ein altes Datum gesetzt wird."""
+    fee = {"type": pc.EXPORT_FEE, "value": 3, "start": _since()}
+    entry = await _market(hass, freezer, price_components=[fee])
+    result = await _menu(hass, entry, "settings")
+    earlier = (dt_util.now().date() - timedelta(days=1)).isoformat()
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"investment": 5000, "start_savings": 0, "price_import": 30, "price_export": 8,
+         "price_import_entity": "sensor.bezug", "price_from": earlier},
+    )
+    assert result["step_id"] == "export_entity_changed"
+    await hass.config_entries.options.async_configure(result["flow_id"], {"keep": "end"})
+    assert entry.options["price_components"] == [
+        fee, {"type": pc.EXPORT_FEE, "value": 0, "start": dt_util.now().date().isoformat()}
+    ]
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
 def test_end_components() -> None:
     items = [
         _surcharge(1), _surcharge(2) | {"start": "2027-02-01"}, _surcharge(3, end="2026-02-01"),
