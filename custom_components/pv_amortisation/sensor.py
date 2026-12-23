@@ -79,6 +79,8 @@ class PVSensor(PVAmortisationEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
+        if self.entity_description.key == "payback_date" and self.coordinator.data is not None:
+            return {"vorlaeufig": self.coordinator.data.provisional}
         if self.entity_description.key != "savings_total":
             return None
         return self.coordinator.diagnostics

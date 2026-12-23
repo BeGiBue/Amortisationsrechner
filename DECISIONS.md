@@ -95,6 +95,11 @@ Entscheider jeweils Projektinhaber, Status gültig.
 | #8 | Lizenz | AGPL-3.0-only wie SkyRC MC3000 | Wunsch des Inhabers vom 23.12.2026 | Wer eine geänderte Fassung weitergibt oder über ein Netz anbietet, muss deren Quellcode offenlegen |
 | #8 | Icon | Solarmodul mit aufgehender Sonne nach dem Brand Book; die hellen Felder füllen das Modul wie ein Fortschrittsbalken | Wunsch „passend zu meinem Brand Repo“; Motiv vom Agent entworfen | Motiv in Prüfung, Freigabe durch den Inhaber mit dem Zusammenführen von #9 |
 | #8 | `main` in HACS | Ausblenden (`hide_default_branch`) | HACS lädt die ZIP-Datei aus einem Release, für `main` gibt es keine; Zustimmung des Inhabers vom 23.12.2026 | HACS bietet nur Releases an |
+| #6 | Falsche alte Preise berichtigen | Preis für einen Zeitraum eintragen (von, bis, ct/kWh). Vorrang vor allem anderen, löschbar. **Ersetzt** „gemerkte Preise verwerfen“ | Nach dem Verwerfen fehlte bei falscher Einheit der richtige Preis | Neues Menü unter „Konfigurieren“ |
+| #6 | Unglaubwürdig hohe Preise einer Entität | Über 200 ct/kWh weiter damit rechnen und einen Hinweis zeigen | Entscheidung vom 23.12.2026 | Ersparnis kann bis zur Korrektur falsch sein |
+| #6 | Versionen der GitHub-Bausteine | Beweglich lassen wie bei SkyRC MC3000 | Entscheidung vom 23.12.2026 | Eine fremde Änderung kann ein Release blockieren |
+| #6 | Beginn einer neuen Preis-Entität | Ab der Auswahl. Ab „Eigene Preise gelten ab“, wenn es die erste Entität ist oder das Datum gleichzeitig geändert wird | Vom Agent vorgeschlagen; sonst wäre das Datum für neue Entitäten wirkungslos | Freigabe offen (Pull Request zu #6) |
+| #6 | Preisgedächtnis | Auch Preise aus der Langzeitstatistik merken, Datei im Betrieb höchstens täglich schreiben. **Ersetzt** „keine Preise aus der Langzeitstatistik merken“ | Vom Agent vorgeschlagen; alte Preise bleiben nur so erhalten, wenn die alte Entität gelöscht wird | Etwa 0,2 MB pro Jahr und Entität; Freigabe offen (Pull Request zu #6) |
 
 ## Fortschreibung
 

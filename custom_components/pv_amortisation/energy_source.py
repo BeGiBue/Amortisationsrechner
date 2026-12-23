@@ -16,8 +16,6 @@ from homeassistant.core import HomeAssistant
 
 from .const import LOGGER
 
-ENERGY_DOMAIN = "energy"
-
 # Quellenarten ab Home Assistant 2027.1 -> Bezeichnung davor
 _ELECTRICITY_KINDS = {
     "meter": "grid",
@@ -28,20 +26,12 @@ _ELECTRICITY_KINDS = {
 
 
 @dataclass
-class PricedFlow:
-    """Ein Netzzähler mit optionaler Kosten-/Vergütungsstatistik."""
-
-    stat_energy: str
-    stat_money: str | None
-
-
-@dataclass
 class EnergyStats:
     """Statistik-IDs aus dem Energie-Dashboard."""
 
     solar: list[str] = field(default_factory=list)
-    grid_import: list[PricedFlow] = field(default_factory=list)
-    grid_export: list[PricedFlow] = field(default_factory=list)
+    grid_import: list[str] = field(default_factory=list)
+    grid_export: list[str] = field(default_factory=list)
     battery_charge: list[str] = field(default_factory=list)
     battery_discharge: list[str] = field(default_factory=list)
     # Eintrag "Hausverbrauch" im Energie-Dashboard (neuere HA-Versionen)
@@ -50,35 +40,22 @@ class EnergyStats:
     @property
     def energy_ids(self) -> set[str]:
         ids = set(self.solar) | set(self.battery_charge) | set(self.battery_discharge)
-        ids |= {f.stat_energy for f in self.grid_import + self.grid_export}
+        ids |= set(self.grid_import) | set(self.grid_export)
         if self.home:
             ids.add(self.home)
         return ids
 
     @property
-    def money_ids(self) -> set[str]:
-        return {
-            f.stat_money
-            for f in self.grid_import + self.grid_export
-            if f.stat_money is not None
-        }
-
-
-def _cost_sensors(hass: HomeAssistant) -> dict[str, str]:
-    """Von HA erzeugte Kostensensoren (Energie-Statistik -> entity_id).
-
-    Interner Speicher der Energy-Integration, daher defensiv gelesen.
-    """
-    data = hass.data.get(ENERGY_DOMAIN)
-    if isinstance(data, dict) and isinstance(data.get("cost_sensors"), dict):
-        return data["cost_sensors"]
-    return {}
-
-
-def _flow(stat: str | None, money: str | None, generated: dict[str, str]) -> PricedFlow | None:
-    if not stat:
-        return None
-    return PricedFlow(stat, money or generated.get(stat))
+    def meters(self) -> list[list[str | None]]:
+        """Alle Zähler nach Aufgabe, um einen Tausch zu erkennen."""
+        return [
+            sorted(self.solar),
+            sorted(self.grid_import),
+            sorted(self.grid_export),
+            sorted(self.battery_charge),
+            sorted(self.battery_discharge),
+            [self.home],
+        ]
 
 
 def _electricity_sources(prefs: dict[str, Any]) -> list[tuple[str | None, dict[str, Any]]]:
@@ -99,7 +76,6 @@ async def async_get_energy_stats(hass: HomeAssistant) -> EnergyStats:
 
     manager = await async_get_manager(hass)
     prefs: dict[str, Any] = manager.data or {}
-    generated = _cost_sensors(hass)
     stats = EnergyStats()
 
     for kind, src in _electricity_sources(prefs):
@@ -108,18 +84,13 @@ async def async_get_energy_stats(hass: HomeAssistant) -> EnergyStats:
                 stats.solar.append(src["stat_energy_from"])
 
         elif kind == "grid":
-            if "flow_from" in src or "flow_to" in src:  # altes Format
-                for f in src.get("flow_from", []):
-                    if fl := _flow(f.get("stat_energy_from"), f.get("stat_cost"), generated):
-                        stats.grid_import.append(fl)
-                for f in src.get("flow_to", []):
-                    if fl := _flow(f.get("stat_energy_to"), f.get("stat_compensation"), generated):
-                        stats.grid_export.append(fl)
-            else:  # vereinheitlichtes Format
-                if fl := _flow(src.get("stat_energy_from"), src.get("stat_cost"), generated):
-                    stats.grid_import.append(fl)
-                if fl := _flow(src.get("stat_energy_to"), src.get("stat_compensation"), generated):
-                    stats.grid_export.append(fl)
+            # altes Format: Listen flow_from/flow_to, sonst direkt an der Quelle
+            for flow in src.get("flow_from", [src]):
+                if flow.get("stat_energy_from"):
+                    stats.grid_import.append(flow["stat_energy_from"])
+            for flow in src.get("flow_to", [src]):
+                if flow.get("stat_energy_to"):
+                    stats.grid_export.append(flow["stat_energy_to"])
 
         elif kind == "home":
             if src.get("stat_energy_to"):

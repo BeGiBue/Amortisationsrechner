@@ -18,19 +18,27 @@ CONF_PRICE_IMPORT_ENTITY = "price_import_entity"
 CONF_PRICE_EXPORT_ENTITY = "price_export_entity"
 CONF_PRICE_FROM = "price_from"
 CONF_FEED_IN_FROM = "feed_in_from"
+# Liste von {"kind": "import"/"export", "start", "end": JJJJ-MM-TT, "price": ct/kWh}
+CONF_PRICE_CORRECTIONS = "price_corrections"
 
-# Optionen, die die stündliche Rechnung verändern -> bei Änderung neu rechnen.
+# Optionen, die auch vergangene Stunden verändern -> bei Änderung neu rechnen.
+# Festpreise und Preis-Entitäten gelten erst ab ihrer Änderung und fehlen deshalb.
 RECALC_KEYS = (
     CONF_COMMISSIONING_DATE,
-    CONF_PRICE_IMPORT,
-    CONF_PRICE_EXPORT,
-    CONF_PRICE_IMPORT_ENTITY,
-    CONF_PRICE_EXPORT_ENTITY,
     CONF_PRICE_FROM,
     CONF_FEED_IN_FROM,
+    CONF_PRICE_CORRECTIONS,
 )
 
 # Größe der Abfrage-Blöcke bei einer kompletten Neuberechnung.
 CHUNK_DAYS = 31
 # Wartezeit nach Stundenende, bis die Langzeitstatistik sicher geschrieben ist.
 STATS_DELAY_MINUTES = 15
+# So viele bereits gerechnete Tage rechnet jeder Lauf erneut, damit verspätete
+# Statistik (z. B. von Cloud-Wechselrichtern) nachgeholt wird.
+REWIND_DAYS = 3
+# Preise über diesem Betrag (€/kWh) gelten als unglaubwürdig -> Hinweis.
+HIGH_PRICE = 2.0
+# Die Preisdatei wird im laufenden Betrieb höchstens so oft geschrieben (Sekunden).
+# Was dabei verloren gehen kann, holen die erneut gerechneten Tage zurück.
+PRICE_SAVE_DELAY = 86400

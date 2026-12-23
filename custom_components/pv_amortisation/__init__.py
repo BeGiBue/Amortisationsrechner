@@ -9,7 +9,8 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 
 from .const import CONF_PRICE_EXPORT, CONF_PRICE_IMPORT, DOMAIN, LOGGER, STORAGE_VERSION
-from .coordinator import PVAmortisationCoordinator, async_delete_house_issues
+from .coordinator import PVAmortisationCoordinator
+from .hints import delete_all_hints
 
 PLATFORMS = [Platform.SENSOR, Platform.BUTTON]
 
@@ -49,7 +50,10 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: PVAmortisationConfigEntry) -> bool:
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
+    await entry.runtime_data.async_close()
+    return True
 
 
 async def _async_reload(hass: HomeAssistant, entry: PVAmortisationConfigEntry) -> None:
@@ -58,6 +62,6 @@ async def _async_reload(hass: HomeAssistant, entry: PVAmortisationConfigEntry) -
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Beim Entfernen der Integration Hinweise und Speicherdateien löschen."""
-    async_delete_house_issues(hass, entry.entry_id, keep=None)
+    delete_all_hints(hass, entry.entry_id)
     for key in (f"{DOMAIN}.{entry.entry_id}", f"{DOMAIN}.{entry.entry_id}.prices"):
         await Store(hass, STORAGE_VERSION, key).async_remove()

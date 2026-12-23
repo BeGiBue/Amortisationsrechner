@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import bisect
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 import math
@@ -25,6 +26,12 @@ class HourData:
     # Hausverbrauch (kWh) aus dem Energie-Dashboard. None: PV-Formel verwenden
     # (kein Hausverbrauch im Dashboard oder Stunde vor dessen erster Statistik).
     house: float | None = None
+    # Festpreis dieser Stunde (€/kWh). None: der aus den Einstellungen.
+    fixed_import_price: float | None = None
+    fixed_export_price: float | None = None
+    # Vom Nutzer für einen Zeitraum eingetragene Preise, Vorrang vor allem anderen
+    corrected_import_price: float | None = None
+    corrected_export_price: float | None = None
 
     def self_consumption_checked(self) -> tuple[float, str]:
         """Selbst genutzter Strom (kWh) und wie er ermittelt wurde.
@@ -60,8 +67,6 @@ class PriceSettings:
 class PriceState:
     """Laufender Zustand (wird gespeichert)."""
 
-    last_import_price: float | None = None
-    last_export_price: float | None = None
     source_counts: dict[str, int] = field(default_factory=dict)
 
     def count(self, key: str) -> None:
@@ -71,21 +76,28 @@ class PriceState:
 def hour_prices(h: HourData, cfg: PriceSettings, st: PriceState) -> tuple[float, float]:
     """Bezugs- und Einspeisepreis (€/kWh) für eine Stunde.
 
-    Preise kommen nie aus dem Energie-Dashboard. Vor `own_prices_from` gilt der
+    Preise kommen nie aus dem Energie-Dashboard. Ein für den Zeitraum
+    eingetragener Preis gilt immer. Sonst gilt vor `own_prices_from` der
     Festpreis, danach die Preis-Entität und ohne bekannten Wert der Festpreis.
     """
     own = h.start >= cfg.own_prices_from
-    if own and h.sensor_import_price is not None:
+    if h.corrected_import_price is not None:
+        ip = h.corrected_import_price
+        st.count("import_corrected")
+    elif own and h.sensor_import_price is not None:
         ip = h.sensor_import_price
         st.count("import_sensor")
     else:
-        ip = cfg.fixed_import
+        ip = cfg.fixed_import if h.fixed_import_price is None else h.fixed_import_price
         st.count("import_fixed")
-    if own and h.sensor_export_price is not None:
+    if h.corrected_export_price is not None:
+        ep = h.corrected_export_price
+        st.count("export_corrected")
+    elif own and h.sensor_export_price is not None:
         ep = h.sensor_export_price
         st.count("export_sensor")
     else:
-        ep = cfg.fixed_export
+        ep = cfg.fixed_export if h.fixed_export_price is None else h.fixed_export_price
         st.count("export_fixed")
     return ip, ep
 
@@ -93,7 +105,11 @@ def hour_prices(h: HourData, cfg: PriceSettings, st: PriceState) -> tuple[float,
 def hour_savings(h: HourData, cfg: PriceSettings, st: PriceState) -> float:
     """Ersparnis einer Stunde in €."""
     ip, ep = hour_prices(h, cfg, st)
-    if cfg.feed_in_from is not None and h.start < cfg.feed_in_from:
+    if (
+        cfg.feed_in_from is not None
+        and h.start < cfg.feed_in_from
+        and h.corrected_export_price is None
+    ):
         ep = 0.0  # Einspeisung vor Beginn der Vergütung bringt nichts
         st.count("export_before_feed_in")
     self_kwh, how = h.self_consumption_checked()
@@ -137,6 +153,7 @@ class Summary:
     month: float
     year: float
     payback_date: date | None
+    provisional: bool  # Prognose mit weniger als 365 Tagen Daten
 
 
 def summarize(
@@ -165,7 +182,12 @@ def summarize(
         month=s_month,
         year=s_year,
         payback_date=payback_date(daily, start_savings, investment, today),
+        provisional=total < investment and _days_of_data(daily, today) < 365,
     )
+
+
+def _days_of_data(daily: dict[str, float], today: date) -> int:
+    return (today - date.fromisoformat(min(daily))).days + 1 if daily else 0
 
 
 def payback_date(
@@ -247,6 +269,12 @@ def is_valid_state(stored: Any) -> bool:
     for key in ("processed_until", "history_start", "house_first"):
         if stored.get(key) is not None and not is_timestamp(stored[key]):
             return False
+    for key in ("day_counts", "high_prices", "meters_seen", "firsts"):
+        if not isinstance(nested := stored.get(key, {}), dict) or not all(
+            isinstance(v, dict) or (key == "meters_seen" and _is_number(v))
+            for v in nested.values()
+        ):
+            return False
     counts = stored.get("source_counts")
     if not isinstance(counts, dict) or not all(_is_number(v) for v in counts.values()):
         return False
@@ -278,6 +306,94 @@ def clean_price_memory(stored: Any) -> tuple[dict[str, dict[str, float]], int]:
             else:
                 dropped += 1
     return result, dropped
+
+
+def step_value(steps: list[list[Any]], ts: float) -> Any:
+    """Wert einer Liste [[gilt ab, Wert], …] zum Zeitpunkt ts."""
+    i = bisect.bisect_right([step[0] for step in steps], ts)
+    return steps[i - 1][1] if i else None
+
+
+def set_step(steps: list[list[Any]], ts: float, value: Any) -> list[list[Any]]:
+    """Neue Liste, in der ab ts `value` gilt. Spätere Einträge entfallen."""
+    result = [list(step) for step in steps if step[0] < ts]
+    if not result or result[-1][1] != value:
+        result.append([ts, value])
+    return result
+
+
+def update_entity_steps(
+    steps: list[list[Any]],
+    entity: str | None,
+    now_hour: float,
+    price_from: float | None,
+    price_from_changed: bool,
+) -> tuple[list[list[Any]], float]:
+    """Trägt ein, ab wann die gewählte Preis-Entität gilt.
+
+    Normalerweise ab der laufenden Stunde, ältere Stunden behalten ihre Entität.
+    Hat der Nutzer "Eigene Preise gelten ab" ausgefüllt, bestimmt dieses Datum
+    den Beginn: bei der ersten Entität und wenn er es mit der Entität ändert.
+    Der zweite Wert sagt, ab wann sich dadurch etwas ändert.
+    """
+    if not steps:
+        return [[0, entity]], now_hour
+    if entity and price_from is not None:
+        known = {step[1] for step in steps if step[1]}
+        if known <= {entity} and (price_from_changed or not known):
+            return [[0, entity]], 0
+        if price_from_changed and steps[-1][1] != entity:
+            return set_step(steps, price_from, entity), price_from
+    if steps[-1][1] == entity:
+        return steps, now_hour
+    return set_step(steps, now_hour, entity), now_hour
+
+
+def corrected_price(corrections: list[dict[str, Any]], kind: str, day: str) -> float | None:
+    """Für diesen Tag eingetragener Preis (€/kWh). Der neueste Eintrag gewinnt."""
+    for item in reversed(corrections):
+        if item["kind"] == kind and item["start"] <= day <= item["end"]:
+            return item["price"] / 100
+    return None
+
+
+def silent_meters(
+    hours_by_meter: dict[str, set[float]], limit: int = 24
+) -> tuple[set[str], bool]:
+    """Zähler ohne Werte in den letzten `limit` Stunden, in denen andere Werte hatten.
+
+    Stunden, in denen kein Zähler Werte hat, zählen nicht: Dann lief vermutlich
+    Home Assistant nicht. Der zweite Wert ist True, wenn überhaupt kein Zähler
+    Werte hat.
+    """
+    active = set().union(*hours_by_meter.values())
+    silent = {
+        meter
+        for meter, hours in hours_by_meter.items()
+        if sum(ts > max(hours, default=0) for ts in active) >= limit
+    }
+    return silent, not active
+
+
+def clean_steps(stored: Any, valid: Callable[[Any], bool]) -> list[list[Any]]:
+    """Gespeicherte Liste [[gilt ab, Wert], …], leer bei ungültigem Aufbau."""
+    if not isinstance(stored, list) or not stored:
+        return []
+    for step in stored:
+        if not (
+            isinstance(step, list) and len(step) == 2 and _is_number(step[0]) and valid(step[1])
+        ):
+            return []
+    times = [step[0] for step in stored]
+    return stored if times == sorted(times) else []
+
+
+def is_price(value: Any) -> bool:
+    return _is_number(value)
+
+
+def is_entity(value: Any) -> bool:
+    return value is None or isinstance(value, str)
 
 
 def _is_hour_key(key: Any) -> bool:

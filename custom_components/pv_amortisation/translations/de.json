@@ -19,11 +19,11 @@
           "investment": "Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen.",
           "commissioning_date": "Statistik vor diesem Tag wird ignoriert.",
           "start_savings": "Ersparnis aus der Zeit, bevor Home Assistant Daten hatte (z. B. aus der Wechselrichter-App).",
-          "price_import": "In ct/kWh, größer als 0. Gilt vor dem Datum „Eigene Preise gelten ab“ immer und danach für Stunden, für die die Entität noch nie einen Wert hatte.",
+          "price_import": "In ct/kWh, größer als 0. Gilt vor „Eigene Preise gelten ab“ und für Stunden, für die die Entität noch nie einen Wert hatte. Ein neuer Betrag gilt ab der Stunde, in der du ihn speicherst. Ältere Stunden behalten ihren Preis.",
           "price_export": "In ct/kWh, 0 erlaubt (keine Vergütung). Regeln wie beim Strompreis.",
-          "price_import_entity": "Sensor oder input_number. Hat ab dem Datum unten Vorrang. Ein neuer Wert gilt ab der Stunde, in der du ihn setzt, bis zur nächsten Änderung. Die Integration merkt sich jeden verwendeten Preis, auch über eine Neuberechnung hinaus. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
+          "price_import_entity": "Sensor, input_number oder number. Hat ab „Eigene Preise gelten ab“ Vorrang vor dem Festpreis. Ein neuer Wert gilt ab der Stunde seiner Änderung. Wählst du eine andere Entität, gilt sie ab jetzt, und ältere Stunden behalten ihren Preis. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
           "price_export_entity": "Wie bei der Strompreis-Entität.",
-          "price_from": "Ab diesem Tag gelten die Preis-Entitäten, davor nur die Festpreise. Leer = ab Installation der Integration. Änderung rechnet alles neu.",
+          "price_from": "Ab diesem Tag gelten die Preis-Entitäten, davor nur die Festpreise. Leer = ab Installation der Integration, bei einer später gewählten Entität ab ihrer Auswahl. Eine Änderung rechnet alles neu.",
           "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung."
         }
       }
@@ -38,6 +38,15 @@
   "options": {
     "step": {
       "init": {
+        "title": "PV Amortisation",
+        "description": "Ist ein alter Preis falsch, trage den richtigen für den Zeitraum ein.",
+        "menu_options": {
+          "settings": "Einstellungen ändern",
+          "add_correction": "Preis für einen Zeitraum eintragen",
+          "remove_correction": "Eingetragene Preise löschen"
+        }
+      },
+      "settings": {
         "title": "PV Amortisation",
         "data": {
           "investment": "Anschaffungskosten",
@@ -54,15 +63,40 @@
           "investment": "Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen.",
           "commissioning_date": "Statistik vor diesem Tag wird ignoriert.",
           "start_savings": "Ersparnis aus der Zeit, bevor Home Assistant Daten hatte (z. B. aus der Wechselrichter-App).",
-          "price_import": "In ct/kWh, größer als 0. Gilt vor dem Datum „Eigene Preise gelten ab“ immer und danach für Stunden, für die die Entität noch nie einen Wert hatte.",
+          "price_import": "In ct/kWh, größer als 0. Gilt vor „Eigene Preise gelten ab“ und für Stunden, für die die Entität noch nie einen Wert hatte. Ein neuer Betrag gilt ab der Stunde, in der du ihn speicherst. Ältere Stunden behalten ihren Preis.",
           "price_export": "In ct/kWh, 0 erlaubt (keine Vergütung). Regeln wie beim Strompreis.",
-          "price_import_entity": "Sensor oder input_number. Hat ab dem Datum unten Vorrang. Ein neuer Wert gilt ab der Stunde, in der du ihn setzt, bis zur nächsten Änderung. Die Integration merkt sich jeden verwendeten Preis, auch über eine Neuberechnung hinaus. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
+          "price_import_entity": "Sensor, input_number oder number. Hat ab „Eigene Preise gelten ab“ Vorrang vor dem Festpreis. Ein neuer Wert gilt ab der Stunde seiner Änderung. Wählst du eine andere Entität, gilt sie ab jetzt, und ältere Stunden behalten ihren Preis. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
           "price_export_entity": "Wie bei der Strompreis-Entität.",
-          "price_from": "Ab diesem Tag gelten die Preis-Entitäten, davor nur die Festpreise. Leer = ab Installation der Integration. Änderung rechnet alles neu.",
+          "price_from": "Ab diesem Tag gelten die Preis-Entitäten, davor nur die Festpreise. Leer = ab Installation der Integration, bei einer später gewählten Entität ab ihrer Auswahl. Eine Änderung rechnet alles neu.",
           "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung."
         },
         "description": "Alle Energiewerte kommen aus dem Energie-Dashboard: PV-Anlagen, Batterie, Netzbezug, Einspeisung und, falls eingetragen, Hausverbrauch (ab Home Assistant 2026.11). Der Hausverbrauch-Zähler soll den gesamten Verbrauch im Haus in kWh zählen, ohne das Laden der Batterie. Im Dashboard muss mindestens eine PV-Anlage stehen. Preise kommen nicht aus dem Dashboard."
+      },
+      "add_correction": {
+        "title": "Preis für einen Zeitraum",
+        "description": "Dieser Preis gilt im ganzen Zeitraum und hat Vorrang vor Festpreis, Preis-Entität und „Einspeisevergütung ab“. Bei Überschneidungen gilt der zuletzt eingetragene. Danach wird alles neu gerechnet.",
+        "data": {
+          "kind": "Welcher Preis?",
+          "start": "Von",
+          "end": "Bis",
+          "price": "Preis"
+        },
+        "data_description": {
+          "start": "Erster Tag, für den der Preis gilt.",
+          "end": "Letzter Tag, für den der Preis gilt.",
+          "price": "In ct/kWh."
+        }
+      },
+      "remove_correction": {
+        "title": "Eingetragene Preise löschen",
+        "description": "Danach gelten im Zeitraum wieder die ursprünglichen Preise.",
+        "data": {
+          "remove": "Diese Einträge löschen"
+        }
       }
+    },
+    "error": {
+      "end_before_start": "Das Ende liegt vor dem Beginn."
     }
   },
   "entity": {
@@ -77,7 +111,7 @@
         "name": "Restbetrag"
       },
       "payback_date": {
-        "name": "Amortisiert am"
+        "name": "Voraussichtlich amortisiert am"
       },
       "savings_today": {
         "name": "Ersparnis heute"
@@ -103,6 +137,34 @@
     "house_statistics_none": {
       "title": "PV Amortisation: Hausverbrauch hat noch keine Statistik",
       "description": "Der Hausverbrauch aus dem Energie-Dashboard ({name}) hat noch keine Statistik. Bis dahin rechnet PV Amortisation den Eigenverbrauch aus PV-Erzeugung, Einspeisung und Batterie. Das ist normal, wenn du den Zähler gerade erst angelegt hast. Du musst nichts tun und kannst den Hinweis mit „Ignorieren“ ausblenden."
+    },
+    "grid_export_statistics": {
+      "title": "PV Amortisation: Einspeisung hat erst später Statistik",
+      "description": "Der Zähler für die Einspeisung ({name}) hat erst ab {since} Statistik, die PV-Anlage schon früher. Hast du davor Strom eingespeist, ist die Ersparnis für diese Zeit falsch. Trage dann unter „Inbetriebnahme“ ein späteres Datum ein und die Ersparnis davor als Startwert. Hast du davor nichts eingespeist, stimmt die Rechnung, und du kannst den Hinweis mit „Ignorieren“ ausblenden."
+    },
+    "grid_import_statistics": {
+      "title": "PV Amortisation: Netzbezug hat erst später Statistik",
+      "description": "Der Zähler für den Netzbezug ({name}) hat erst ab {since} Statistik, die PV-Anlage schon früher. Für die Zeit davor kann die Ersparnis zu hoch sein, weil der ganze Hausverbrauch als Eigenverbrauch zählt. Trage unter „Inbetriebnahme“ ein späteres Datum ein und die Ersparnis davor als Startwert. Soll es so bleiben, kannst du den Hinweis mit „Ignorieren“ ausblenden."
+    },
+    "meter_silent": {
+      "title": "PV Amortisation: {name} liefert keine Werte",
+      "description": "Der Zähler {name} ({entity}) aus dem Energie-Dashboard hat seit mindestens 24 Stunden keine Werte geliefert. Bis er wieder Werte liefert, kann die Ersparnis falsch sein. Prüfe, ob das Gerät erreichbar ist. Hast du den Zähler ersetzt, trage den neuen im Energie-Dashboard ein. Der Hinweis verschwindet von selbst, sobald wieder Werte kommen."
+    },
+    "high_price_import": {
+      "title": "PV Amortisation: Strompreis ist ungewöhnlich hoch",
+      "description": "{name} lieferte zwischen {first} und {last} Preise bis {price} ct/kWh. PV Amortisation rechnet damit. Stimmt der Preis nicht, prüfe die Einheit der Entität. Trage dann unter Konfigurieren → „Preis für einen Zeitraum eintragen“ den richtigen Preis ein. Stimmt er, kannst du den Hinweis mit „Ignorieren“ ausblenden."
+    },
+    "high_price_export": {
+      "title": "PV Amortisation: Einspeisevergütung ist ungewöhnlich hoch",
+      "description": "{name} lieferte zwischen {first} und {last} Werte bis {price} ct/kWh. PV Amortisation rechnet damit. Stimmt der Wert nicht, prüfe die Einheit der Entität. Trage dann unter Konfigurieren → „Preis für einen Zeitraum eintragen“ die richtige Vergütung ein. Stimmt er, kannst du den Hinweis mit „Ignorieren“ ausblenden."
+    }
+  },
+  "selector": {
+    "price_kind": {
+      "options": {
+        "import": "Strompreis",
+        "export": "Einspeisevergütung"
+      }
     }
   }
 }

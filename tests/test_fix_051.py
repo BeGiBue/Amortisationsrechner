@@ -74,8 +74,8 @@ async def test_dashboard_formats(hass: HomeAssistant, data) -> None:
     with _dashboard(data):
         stats = await async_get_energy_stats(hass)
     assert stats.solar == ["sensor.pv"]
-    assert [f.stat_energy for f in stats.grid_import] == ["sensor.grid_in"]
-    assert [f.stat_energy for f in stats.grid_export] == ["sensor.grid_out"]
+    assert stats.grid_import == ["sensor.grid_in"]
+    assert stats.grid_export == ["sensor.grid_out"]
     assert stats.battery_discharge == ["sensor.bat_out"]
     assert stats.battery_charge == ["sensor.bat_in"]
     assert stats.home == "sensor.house"

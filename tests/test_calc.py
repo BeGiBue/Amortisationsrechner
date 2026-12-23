@@ -15,7 +15,6 @@ calc = importlib.util.module_from_spec(_spec)
 sys.modules["calc"] = calc  # dataclasses brauchen das Modul in sys.modules
 _spec.loader.exec_module(calc)
 
-from functools import partial
 
 H = calc.HourData
 CFG = calc.PriceSettings(fixed_import=0.30, fixed_export=0.08, own_prices_from=1000.0)
