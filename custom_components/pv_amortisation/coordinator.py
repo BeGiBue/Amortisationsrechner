@@ -56,6 +56,7 @@ from .const import (
     CONF_PRICE_EXPORT_ENTITY,
     CONF_PRICE_FROM,
     CONF_FEED_IN_FROM,
+    CONF_FINAL_PRICE_ENTITIES,
     CONF_PRICE_IMPORT,
     CONF_PRICE_IMPORT_ENTITY,
     CONF_START_SAVINGS,
@@ -627,9 +628,10 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         for h in hours:
             blocks.setdefault(h.start // (CHUNK_DAYS * 86400), []).append(h)
         for block in blocks.values():
-            await self._async_add_prices(block, statistic_units, cfg, high_prices)
+            await self._async_add_prices(
+                block, statistic_units, cfg, high_prices, components
+            )
             for h in block:
-                self._add_components(h, components)
                 day = _day(h.start)
                 pstate = PriceState(day_counts.setdefault(day, {}))
                 daily[day] = daily.get(day, 0.0) + hour_savings(h, cfg, pstate)
@@ -884,21 +886,13 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                     h.house = house.get(ts, 0.0)
         return hours
 
-    @staticmethod
-    def _add_components(h: HourData, components: PriceComponents) -> None:
-        """Macht aus dem Preis der Entität den Endpreis. Gemerkt wird er ohne Aufschläge."""
-        local = _local_time(h.start)
-        if h.sensor_import_price is not None:
-            h.sensor_import_price = components.import_price(h.sensor_import_price, local)
-        if h.sensor_export_price is not None:
-            h.sensor_export_price = components.export_price(h.sensor_export_price, local)
-
     async def _async_add_prices(
         self,
         hours: list[HourData],
         statistic_units: dict[str, str | None],
         cfg: PriceSettings,
         high_prices: dict[str, dict[str, Any]],
+        components: PriceComponents,
     ) -> None:
         """Trägt Festpreise, eingetragene Preise und Preise der Entitäten ein."""
         corrections = self.conf.get(CONF_PRICE_CORRECTIONS) or []
@@ -931,6 +925,14 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                 statistic_units.get(entity),
             )
             self._note_high_prices(kind, entity, section, cfg, high_prices)
+            if entity in (self.conf.get(CONF_FINAL_PRICE_ENTITIES) or {}).get(kind, ()):
+                continue
+            # Börsenpreis: Steuer, Aufschläge und Abzüge dazu. Gemerkt ist er ohne.
+            attr = f"sensor_{kind}_price"
+            final = components.import_price if kind == "import" else components.export_price
+            for h in section:
+                if (price := getattr(h, attr)) is not None:
+                    setattr(h, attr, final(price, _local_time(h.start)))
 
     async def _async_entity_prices(
         self,

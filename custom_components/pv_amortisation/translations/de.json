@@ -97,7 +97,7 @@
       },
       "market_price": {
         "title": "Börsenpreis ergänzen",
-        "description": "Für dynamische Tarife und Direktvermarktung. Die Einträge gelten nur für Stunden, in denen der Preis aus einer Preis-Entität kommt, und werden zu deren Preis gerechnet. Liefert deine Entität schon den Endpreis, brauchst du hier nichts einzutragen.",
+        "description": "Für dynamische Tarife und Direktvermarktung. Die Einträge gelten nur für Stunden, in denen eine Preis-Entität den Börsenpreis liefert, und werden zu deren Preis gerechnet. Die monatliche Gebühr zählt immer. Liefert deine Entität schon den Endpreis, brauchst du hier nichts einzutragen.",
         "menu_options": {
           "import_surcharge": "Bezug: Aufschlag",
           "import_vat": "Bezug: Mehrwertsteuer",
@@ -105,7 +105,8 @@
           "export_deduction": "Einspeisung: Abzug je kWh",
           "export_fee": "Einspeisung: monatliche Gebühr",
           "remove_component": "Einträge löschen",
-          "end_surcharge": "Bezug: Aufschlag beenden"
+          "end_surcharge": "Bezug: Aufschlag beenden",
+          "price_type": "Börsenpreis oder Endpreis?"
         }
       },
       "import_surcharge": {
@@ -190,18 +191,37 @@
           "end": "Letzter Tag"
         }
       },
-      "import_entity_changed": {
-        "title": "Neue Strompreis-Entität",
-        "description": "Zum Preis der bisherigen Entität kommen noch diese Einträge:\n\n{entries}\n\nWas gilt ab dem {day}?",
+      "import_price_type": {
+        "title": "Strompreis-Entität geändert",
+        "description": "Was liefert {name}? Davon hängt ab, ob Mehrwertsteuer und Aufschläge dazukommen. Für die Zeit mit der vorherigen Entität ändert sich nichts.",
         "data": {
-          "keep": "Aufschläge und Mehrwertsteuer"
+          "price_type": "Preis der Entität"
         }
       },
-      "export_entity_changed": {
-        "title": "Neue Vergütungs-Entität",
-        "description": "Für die Einspeisung gelten noch diese Einträge:\n\n{entries}\n\nWas gilt ab dem {day}?",
+      "export_price_type": {
+        "title": "Vergütungs-Entität geändert",
+        "description": "Was liefert {name}? Davon hängt ab, ob Marktprämie und Abzug dazukommen. Für die Zeit mit der vorherigen Entität ändert sich nichts.",
         "data": {
-          "keep": "Abzug und Gebühr"
+          "price_type": "Preis der Entität"
+        }
+      },
+      "fee_end": {
+        "title": "Läuft die Direktvermarktung weiter?",
+        "description": "Es gilt noch eine monatliche Gebühr für die Direktvermarktung.",
+        "data": {
+          "keep": "Monatliche Gebühr",
+          "end": "Erster Tag ohne Gebühr"
+        },
+        "data_description": {
+          "end": "Nur nötig, wenn die Gebühr endet."
+        }
+      },
+      "price_type": {
+        "title": "Börsenpreis oder Endpreis?",
+        "description": "Mehrwertsteuer, Aufschläge, Marktprämie und Abzug kommen nur bei Entitäten dazu, die den Börsenpreis liefern. Eine geänderte Antwort gilt auch für alle vergangenen Stunden mit dieser Entität.",
+        "data": {
+          "import": "Strompreis-Entität",
+          "export": "Vergütungs-Entität"
         }
       }
     },
@@ -210,7 +230,8 @@
       "price_zero": "Der Strompreis muss größer als 0 sein.",
       "time_incomplete": "Trage beide Uhrzeiten ein oder keine.",
       "duplicate": "Diesen Eintrag gibt es schon.",
-      "time_equal": "Beginn und Ende sind gleich. Für den ganzen Tag lass beide Uhrzeiten leer."
+      "time_equal": "Beginn und Ende sind gleich. Für den ganzen Tag lass beide Uhrzeiten leer.",
+      "date_missing": "Trage den ersten Tag ohne Gebühr ein."
     },
     "abort": {
       "no_import_entity": "Für den Strompreis war noch keine Preis-Entität gewählt. Dieser Eintrag ergänzt nur den Preis einer Entität. Wähle sie zuerst unter „Einstellungen ändern“. Dein Festpreis ist bereits der Endpreis.",
@@ -306,16 +327,16 @@
         "12": "Dezember"
       }
     },
-    "import_components": {
+    "price_type": {
       "options": {
-        "end": "Beenden: Die neue Entität liefert den Endpreis, oder ich nutze wieder den Festpreis",
-        "keep": "Weiter anwenden: Auch die neue Entität liefert nur den Börsenpreis"
+        "market": "Den Börsenpreis: Einträge dazurechnen",
+        "final": "Schon den Endpreis: nichts dazurechnen"
       }
     },
-    "export_components": {
+    "fee_end": {
       "options": {
-        "end": "Beenden: Die Direktvermarktung endet, oder die neue Entität hat sie schon abgezogen",
-        "keep": "Weiter anwenden: Die Direktvermarktung läuft weiter"
+        "end": "Endet",
+        "keep": "Läuft weiter"
       }
     }
   }

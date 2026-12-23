@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date
 from typing import Any
 
 import voluptuous as vol
@@ -16,6 +15,7 @@ from homeassistant.util import dt as dt_util
 from . import components
 from .const import (
     CONF_COMMISSIONING_DATE,
+    CONF_FINAL_PRICE_ENTITIES,
     CONF_INVESTMENT,
     CONF_PRICE_COMPONENTS,
     CONF_PRICE_CORRECTIONS,
@@ -29,7 +29,7 @@ from .const import (
     DOMAIN,
 )
 from .energy_source import async_get_energy_stats
-from .labels import component_label, correction_label, day_label, month_label
+from .labels import component_label, correction_label, month_label
 
 
 def _euro(step: float = 0.01) -> selector.NumberSelector:
@@ -116,6 +116,10 @@ DEDUCTION_SCHEMA = vol.Schema(
 FEE_SCHEMA = vol.Schema(
     {vol.Required("value"): _number(0, 1000, "€"), vol.Required("start"): _DATE}
 )
+PRICE_TYPE = selector.SelectSelector(
+    selector.SelectSelectorConfig(options=["market", "final"], translation_key="price_type")
+)
+ENTITY_KEYS = {"import": CONF_PRICE_IMPORT_ENTITY, "export": CONF_PRICE_EXPORT_ENTITY}
 # So viele zurückliegende Monate stehen für die Marktprämie zur Auswahl.
 PREMIUM_MONTHS = 60
 
@@ -150,6 +154,11 @@ class PVAmortisationConfigFlow(ConfigFlow, domain=DOMAIN):
 class PVAmortisationOptionsFlow(OptionsFlow):
     """Einstellungen, Preise für einen Zeitraum, Aufschläge und Gebühren."""
 
+    def __init__(self) -> None:
+        self._pending: dict[str, Any] = {}
+        self._to_ask: list[str] = []
+        self._question_errors: dict[str, str] = {}
+
     @property
     def _current(self) -> dict[str, Any]:
         return {**self.config_entry.data, **self.config_entry.options}
@@ -182,7 +191,9 @@ class PVAmortisationOptionsFlow(OptionsFlow):
         if user_input is not None:
             lists = {
                 key: items
-                for key in (CONF_PRICE_CORRECTIONS, CONF_PRICE_COMPONENTS)
+                for key in (
+                    CONF_PRICE_CORRECTIONS, CONF_PRICE_COMPONENTS, CONF_FINAL_PRICE_ENTITIES
+                )
                 if (items := self._current.get(key))
             }
             self._pending = {**user_input, **lists}
@@ -193,76 +204,127 @@ class PVAmortisationOptionsFlow(OptionsFlow):
         )
 
     def _ask_about_components(self) -> ConfigFlowResult:
-        """Fragt nach einem Wechsel der Entität, ob Aufschläge und Gebühren weiter gelten.
+        """Rückfragen nach dem Wechsel einer Preis-Entität.
 
-        Sonst kämen sie zu einem Endpreis hinzu, oder die Gebühr liefe nach dem
-        Ende der Direktvermarktung weiter.
+        Liefert die neue schon den Endpreis, dürfen Steuer und Aufschläge nicht
+        dazukommen. Und die Gebühr soll nach dem Ausstieg nicht weiterlaufen.
         """
         new, old = self._pending, self._current
         items = new.get(CONF_PRICE_COMPONENTS) or []
-        price_from = new.get(CONF_PRICE_FROM)
-        today = dt_util.now().date()
-        dated = price_from and price_from != old.get(CONF_PRICE_FROM)
-        # Eine neue Entität gilt ab dem neuen Datum, ein geleertes Feld ab heute
-        self._end_days = {
-            kind: date.fromisoformat(price_from) if dated and new.get(key) else today
-            for kind, key in (
-                ("import", CONF_PRICE_IMPORT_ENTITY), ("export", CONF_PRICE_EXPORT_ENTITY)
-            )
-        }
         self._to_ask = [
-            kind
-            for kind, key in (
-                ("import", CONF_PRICE_IMPORT_ENTITY), ("export", CONF_PRICE_EXPORT_ENTITY)
-            )
-            if old.get(key)
-            and new.get(key) != old[key]
-            and components.active_components(items, kind, self._end_days[kind])
+            f"{side}_price_type"
+            for side, key in ENTITY_KEYS.items()
+            if new.get(key)
+            and new[key] != old.get(key)
+            and components.has_entries(items, side)
         ]
+        export = old.get(CONF_PRICE_EXPORT_ENTITY)
+        if (
+            export
+            and new.get(CONF_PRICE_EXPORT_ENTITY) != export
+            and components.fee_active(items, dt_util.now().date())
+        ):
+            self._to_ask.append("fee_end")
         return self._next_question()
 
     def _next_question(self) -> ConfigFlowResult:
         if not self._to_ask:
             return self.async_create_entry(data=self._pending)
-        kind = self._to_ask[0]
-        active = components.active_components(
-            self._pending[CONF_PRICE_COMPONENTS], kind, self._end_days[kind]
-        )
+        step = self._to_ask[0]
+        if step == "fee_end":
+            price_from = self._pending.get(CONF_PRICE_FROM)
+            dated = price_from and price_from != self._current.get(CONF_PRICE_FROM)
+            today = dt_util.now().date().isoformat()
+            return self.async_show_form(
+                step_id=step,
+                data_schema=vol.Schema(
+                    {
+                        vol.Required("keep"): selector.SelectSelector(
+                            selector.SelectSelectorConfig(
+                                options=["end", "keep"], translation_key="fee_end"
+                            )
+                        ),
+                        vol.Optional(
+                            "end", description={"suggested_value": price_from if dated else today}
+                        ): _DATE,
+                    }
+                ),
+                errors=self._question_errors,
+            )
+        side = step.split("_")[0]
+        entity = self._pending[ENTITY_KEYS[side]]
+        state = self.hass.states.get(entity)
         return self.async_show_form(
-            step_id=f"{kind}_entity_changed",
-            data_schema=vol.Schema(
-                {
-                    vol.Required("keep"): selector.SelectSelector(
-                        selector.SelectSelectorConfig(
-                            options=["end", "keep"], translation_key=f"{kind}_components"
-                        )
-                    )
-                }
-            ),
-            description_placeholders={
-                "entries": "\n".join(f"- {component_label(c, self._german)}" for c in active),
-                "day": day_label(self._end_days[kind].isoformat(), self._german),
-            },
+            step_id=step,
+            data_schema=vol.Schema({vol.Required("price_type"): PRICE_TYPE}),
+            description_placeholders={"name": state.name if state else entity},
         )
 
-    def _answer(self, kind: str, user_input: dict[str, Any] | None) -> ConfigFlowResult:
+    def _set_price_type(self, data: dict[str, Any], side: str, price_type: str) -> None:
+        """Merkt sich, ob die gewählte Entität Börsen- oder Endpreise liefert."""
+        final = {k: list(v) for k, v in (data.get(CONF_FINAL_PRICE_ENTITIES) or {}).items()}
+        entity = data[ENTITY_KEYS[side]]
+        entities = [e for e in final.get(side, []) if e != entity]
+        if price_type == "final":
+            entities.append(entity)
+        final[side] = entities
+        data[CONF_FINAL_PRICE_ENTITIES] = final
+
+    def _answer_price_type(self, side: str, user_input: dict[str, Any] | None) -> ConfigFlowResult:
         if user_input is not None:
-            if user_input["keep"] == "end":
-                self._pending[CONF_PRICE_COMPONENTS] = components.end_components(
-                    self._pending[CONF_PRICE_COMPONENTS], kind, self._end_days[kind]
-                )
-            self._to_ask.remove(kind)
+            self._set_price_type(self._pending, side, user_input["price_type"])
+            self._to_ask.remove(f"{side}_price_type")
         return self._next_question()
 
-    async def async_step_import_entity_changed(
+    async def async_step_import_price_type(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        return self._answer("import", user_input)
+        return self._answer_price_type("import", user_input)
 
-    async def async_step_export_entity_changed(
+    async def async_step_export_price_type(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        return self._answer("export", user_input)
+        return self._answer_price_type("export", user_input)
+
+    async def async_step_fee_end(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        self._question_errors = {}
+        if user_input is not None:
+            if user_input["keep"] == "end" and not user_input.get("end"):
+                self._question_errors = {"end": "date_missing"}
+                return self._next_question()
+            if user_input["keep"] == "end":
+                self._pending[CONF_PRICE_COMPONENTS] = components.end_fee(
+                    self._pending[CONF_PRICE_COMPONENTS], user_input["end"]
+                )
+            self._to_ask.remove("fee_end")
+        return self._next_question()
+
+    async def async_step_price_type(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Antwort zum Börsen- oder Endpreis nachträglich ändern."""
+        current = self._current
+        sides = [side for side, key in ENTITY_KEYS.items() if current.get(key)]
+        if user_input is not None:
+            for side in sides:
+                self._set_price_type(current, side, user_input[side])
+            return self.async_create_entry(data=current)
+        final = current.get(CONF_FINAL_PRICE_ENTITIES) or {}
+        return self.async_show_form(
+            step_id="price_type",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        side,
+                        default="final" if current[ENTITY_KEYS[side]] in final.get(side, ())
+                        else "market",
+                    ): PRICE_TYPE
+                    for side in sides
+                }
+            ),
+        )
 
     async def async_step_add_correction(
         self, user_input: dict[str, Any] | None = None
@@ -330,13 +392,14 @@ class PVAmortisationOptionsFlow(OptionsFlow):
         ]
         if self._open_surcharges:
             options.insert(1, "end_surcharge")
+        if self._components and any(self._current.get(key) for key in ENTITY_KEYS.values()):
+            options.append("price_type")
         if self._components:
             options.append("remove_component")
         return self.async_show_menu(step_id="market_price", menu_options=options)
 
     def _entity_ever_used(self, side: str) -> bool:
-        key = CONF_PRICE_IMPORT_ENTITY if side == "import" else CONF_PRICE_EXPORT_ENTITY
-        if self._current.get(key):
+        if self._current.get(ENTITY_KEYS[side]):
             return True
         coordinator = getattr(self.config_entry, "runtime_data", None)
         return coordinator is not None and coordinator.entity_ever_used(side)

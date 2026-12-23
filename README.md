@@ -59,7 +59,7 @@ Strompreis = Preis der Entität × (1 + Mehrwertsteuer) + Aufschläge
 Vergütung  = Preis der Entität + Marktprämie − Abzug
 ```
 
-Die Einträge gelten nur für Stunden, in denen der Preis aus einer Preis-Entität kommt. Ausnahme ist die monatliche Gebühr, sie zählt immer. Festpreise und für einen Zeitraum eingetragene Preise sind Endpreise und bleiben unverändert. Den Grundpreis deines Stromtarifs trägst du nicht ein, weil du ihn auch ohne PV-Anlage zahlst.
+Die Einträge gelten nur für Stunden, in denen eine Preis-Entität den Börsenpreis liefert. Ausnahme ist die monatliche Gebühr, sie zählt immer. Festpreise und für einen Zeitraum eingetragene Preise sind Endpreise und bleiben unverändert. Den Grundpreis deines Stromtarifs trägst du nicht ein, weil du ihn auch ohne PV-Anlage zahlst.
 
 Beispiel: Der Börsenpreis ist 10 ct, die Mehrwertsteuer 19 %, die Aufschläge zusammen 15 ct. Selbst genutzter Strom spart dann 10 × 1,19 + 15 = 26,9 ct/kWh.
 
@@ -75,7 +75,9 @@ Jeder Eintrag gilt ab dem Tag, den du angibst, auch rückwirkend. Mehrwertsteuer
 
 #### Entität wechseln oder aussteigen
 
-Wählst du eine andere Entität oder leerst das Feld, fragt die Integration, ob die Einträge weiter gelten. Beende sie, wenn die neue Entität den Endpreis liefert oder die Direktvermarktung endet. Wechselst du zu einer neuen Entität, trage zugleich den ersten Tag bei „Eigene Preise gelten ab“ ein, sonst stimmt der Tag des Wechsels nur ungefähr. Leerst du das Feld erst später als am letzten Tag, trage die neue Vergütung für die Tage dazwischen als Zeitraum ein.
+Wählst du eine andere Preis-Entität und hast schon Einträge, fragt die Integration, ob die neue den Börsenpreis oder schon den Endpreis liefert. Beim Endpreis rechnet sie nichts dazu. Für die Zeit mit der alten Entität bleibt alles, wie es war. Die Antwort kannst du im selben Menü unter *Börsenpreis oder Endpreis?* ändern. Das gilt dann auch für vergangene Stunden mit dieser Entität.
+
+Endet die Direktvermarktung, leere die Vergütungs-Entität oder wähle eine andere. Gilt noch eine monatliche Gebühr, fragt die Integration nach dem ersten Tag ohne Gebühr. Leerst du das Feld erst einige Tage nach dem Ende, trage die neue Vergütung für diese Tage als Zeitraum ein.
 
 Negative Börsenpreise rechnet die Integration mit: Einspeisung mindert dann die Ersparnis. Regelt dein Vermarkter die Anlage in dieser Zeit ab, wird nichts eingespeist und nichts abgezogen.
 

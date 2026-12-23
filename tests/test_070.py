@@ -366,87 +366,125 @@ async def test_entries_need_an_entity(ha, hass: HomeAssistant, freezer) -> None:
     await hass.async_block_till_done(wait_background_tasks=True)
 
 
-@pytest.mark.parametrize("answer", ["end", "keep"])
-async def test_new_entity_asks_about_entries(ha, hass: HomeAssistant, freezer, answer) -> None:
-    """Wechsel zu Endpreisen: alte Tage behalten die Aufschläge, neue nur auf Wunsch."""
+SETTINGS = {"investment": 5000, "start_savings": 0, "price_import": 30, "price_export": 8}
+
+
+async def _settings(hass, entry, **values):
+    result = await _menu(hass, entry, "settings")
+    return await hass.config_entries.options.async_configure(
+        result["flow_id"], {**SETTINGS, **values}
+    )
+
+
+async def _answer(hass, result, **values):
+    result = await hass.config_entries.options.async_configure(result["flow_id"], values)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    return result
+
+
+def _entries():
     since = _since()
-    today = dt_util.now().date().isoformat()
-    items = [
+    return [
         {"type": pc.IMPORT_VAT, "value": 19, "start": since},
         _surcharge(15) | {"start": since},
         {"type": pc.EXPORT_DEDUCTION, "value": 1, "start": since},
-        {"type": pc.EXPORT_FEE, "value": 3, "start": since},
     ]
-    entry = await _market(hass, freezer, price_components=items)
-    _import_mean(hass, "sensor.endpreis", "ct/kWh", 10.0,
+
+
+@pytest.mark.parametrize(("answer", "price"), [("final", 10.0), ("market", 26.9)])
+async def test_new_entity_asks_for_price_type(
+    ha, hass: HomeAssistant, freezer, answer, price
+) -> None:
+    """Endpreis: alte Tage behalten Aufschläge, neue nicht. Auch bei nachgereichtem Datum."""
+    # Festpreis der Vergütung = 4 ct − 1 ct Abzug, weil das Datum auch für sie gilt
+    entry = await _market(hass, freezer, price_components=_entries(), price_export=3)
+    _import_mean(hass, "sensor.neu", "ct/kWh", 10.0,
                  dt_util.utcnow().replace(minute=0, second=0) - timedelta(hours=48))
     await async_wait_recording_done(hass)
     before = dict(entry.runtime_data._state["daily"])
-    result = await _menu(hass, entry, "settings")
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {"investment": 5000, "start_savings": 0, "price_import": 30, "price_export": 8,
-         "price_import_entity": "sensor.endpreis", "price_from": today},
-    )
-    assert result["step_id"] == "import_entity_changed"
-    assert "19" in result["description_placeholders"]["entries"]
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"keep": answer})
-    assert result["step_id"] == "export_entity_changed"  # Feld geleert, Gebühr liefe weiter
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"keep": answer})
+    result = await _settings(hass, entry, price_import_entity="sensor.neu", price_from=_since(),
+                             price_export_entity="sensor.einspeisung", price_export=3)
+    assert result["step_id"] == "import_price_type"
+    result = await _answer(hass, result, price_type=answer)
     assert result["type"] == "create_entry"
+    # Datum nachgereicht: gilt für alle Tage mit der neuen Entität, ohne neue Frage
+    days = sorted(before)
+    for start in (days[1], days[-1]):
+        result = await _settings(hass, entry, price_import_entity="sensor.neu", price_from=start,
+                                 price_export_entity="sensor.einspeisung", price_export=3)
+        assert result["type"] == "create_entry"
+        await hass.async_block_till_done(wait_background_tasks=True)
+        after = entry.runtime_data._state["daily"]
+        assert {d: after[d] for d in days if d < start} == pytest.approx(
+            {d: before[d] for d in days if d < start}
+        )
+        for day in (d for d in days if d >= start):
+            expected = before[day] if answer == "market" else None
+            if expected is not None:
+                assert after[day] == pytest.approx(expected)
+            else:
+                assert after[day] < before[day]
+    assert float(_value(hass, "last_price_import").state) == pytest.approx(price)
+
+    # Antwort nachträglich ändern
+    result = await _open(hass, entry, "price_type")
+    other = "market" if answer == "final" else "final"
+    await _answer(hass, result, **{"import": other, "export": "market"})
+    assert float(_value(hass, "last_price_import").state) == pytest.approx(36.9 - price)
+
+
+async def _open(hass, entry, choice):
+    result = await _menu(hass, entry, "market_price")
+    return await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": choice}
+    )
+
+
+async def test_final_price_after_cleared_field(ha, hass: HomeAssistant, freezer) -> None:
+    """Feld geleert und später eine Entität mit Endpreis gewählt: Frage kommt trotzdem."""
+    entry = await _market(hass, freezer, price_components=_entries())
+    result = await _settings(hass, entry, price_from=_since())
+    assert result["type"] == "create_entry"  # ohne Entität und Gebühr nichts zu fragen
     await hass.async_block_till_done(wait_background_tasks=True)
-    after = entry.runtime_data._state["daily"]
-    assert {d: after[d] for d in before if d < today} == pytest.approx(
-        {d: v for d, v in before.items() if d < today}
-    )
-    active = pc.active_components(
-        entry.options["price_components"], "import", dt_util.now().date()
-    )
-    assert bool(active) is (answer == "keep")
-    hours = entry.runtime_data._state["day_counts"][today]["import_sensor"]
-    price = 0.10 if answer == "end" else 0.269
-    export = entry.runtime_data._state["day_counts"][today]
-    assert "export_sensor" not in export or export["export_sensor"] <= hours
-    c = pc.PriceComponents(entry.options["price_components"])
-    assert c.import_price(0.10, _at(12, day=today)) == pytest.approx(price)
-    fees = c.fees(dt_util.now().date(), dt_util.now().date())
-    assert bool(fees) is (answer == "keep")
+    result = await _settings(hass, entry, price_import_entity="sensor.bezug", price_from=_since())
+    assert result["step_id"] == "import_price_type"
+    await _answer(hass, result, price_type="final")
+    assert entry.options["final_price_entities"] == {"import": ["sensor.bezug"]}
+    # Weitere Einstellungen speichern: Antwort bleibt
+    result = await _settings(hass, entry, price_import_entity="sensor.bezug", price_from=_since())
+    assert entry.options["final_price_entities"] == {"import": ["sensor.bezug"]}
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
-async def test_cleared_entity_ends_entries_today(ha, hass: HomeAssistant, freezer) -> None:
-    """Ein geleertes Feld gilt ab heute, auch wenn zugleich ein altes Datum gesetzt wird."""
-    fee = {"type": pc.EXPORT_FEE, "value": 3, "start": _since()}
+async def test_leaving_direct_marketing_ends_fee(ha, hass: HomeAssistant, freezer) -> None:
+    fee = {"type": pc.EXPORT_FEE, "value": 30, "start": _since()}
     entry = await _market(hass, freezer, price_components=[fee])
-    result = await _menu(hass, entry, "settings")
-    earlier = (dt_util.now().date() - timedelta(days=1)).isoformat()
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {"investment": 5000, "start_savings": 0, "price_import": 30, "price_export": 8,
-         "price_import_entity": "sensor.bezug", "price_from": earlier},
-    )
-    assert result["step_id"] == "export_entity_changed"
-    await hass.config_entries.options.async_configure(result["flow_id"], {"keep": "end"})
-    assert entry.options["price_components"] == [
-        fee, {"type": pc.EXPORT_FEE, "value": 0, "start": dt_util.now().date().isoformat()}
-    ]
-    await hass.async_block_till_done(wait_background_tasks=True)
+    result = await _settings(hass, entry, price_import_entity="sensor.bezug", price_from=_since())
+    assert result["step_id"] == "fee_end"
+    result = await _answer(hass, result, keep="end")
+    assert result["errors"] == {"end": "date_missing"}
+    yesterday = (dt_util.now().date() - timedelta(days=1)).isoformat()
+    result = await _answer(hass, result, keep="end", end=yesterday)
+    assert result["type"] == "create_entry"
+    fees = entry.runtime_data._state["fees"]
+    assert fees and max(fees) < yesterday
 
 
-def test_end_components() -> None:
+def test_end_fee() -> None:
     items = [
-        _surcharge(1), _surcharge(2) | {"start": "2027-02-01"}, _surcharge(3, end="2026-02-01"),
-        {"type": pc.IMPORT_VAT, "value": 19, "start": "2026-01-01"},
-        {"type": pc.IMPORT_VAT, "value": 16, "start": "2027-03-01"},
         {"type": pc.EXPORT_FEE, "value": 3, "start": "2026-01-01"},
+        {"type": pc.EXPORT_FEE, "value": 5, "start": "2027-06-01"},
+        _surcharge(1),
     ]
     day = date(2027, 1, 1)
-    ended = pc.end_components(items, "import", day)
-    assert not pc.active_components(ended, "import", day)
-    assert pc.active_components(ended, "export", day)
-    old, new = pc.PriceComponents(items), pc.PriceComponents(ended)
-    for text in ("2026-01-15", "2026-12-31"):
-        assert new.import_price(0.1, _at(9, day=text)) == old.import_price(0.1, _at(9, day=text))
-    assert new.import_price(0.1, _at(9, day="2027-04-01")) == 0.1
+    assert pc.fee_active(items, day)
+    ended = pc.end_fee(items, "2027-01-01")
+    assert not pc.fee_active(ended, day)
+    assert pc.PriceComponents(ended).fees(date(2026, 12, 31), date(2027, 7, 1)) == pytest.approx(
+        {"2026-12-31": 3 / 31}
+    )
+    assert pc.end_fee(items, "2025-01-01") == [_surcharge(1)]
+    assert pc.fee_active([items[1]], day)  # künftige Gebühr
 
 
 def test_translations_are_complete() -> None:

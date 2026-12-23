@@ -97,7 +97,7 @@
       },
       "market_price": {
         "title": "Add to the market price",
-        "description": "For dynamic tariffs and direct marketing. The entries only apply to hours priced by a price entity and are added to its price. If your entity already provides the final price, you do not need to enter anything here.",
+        "description": "For dynamic tariffs and direct marketing. The entries only apply to hours for which a price entity provides the market price, and are added to its price. The monthly fee always counts. If your entity already provides the final price, you do not need to enter anything here.",
         "menu_options": {
           "import_surcharge": "Import: surcharge",
           "import_vat": "Import: VAT",
@@ -105,7 +105,8 @@
           "export_deduction": "Export: deduction per kWh",
           "export_fee": "Export: monthly fee",
           "remove_component": "Delete entries",
-          "end_surcharge": "Import: end a surcharge"
+          "end_surcharge": "Import: end a surcharge",
+          "price_type": "Market price or final price?"
         }
       },
       "import_surcharge": {
@@ -190,18 +191,37 @@
           "end": "Last day"
         }
       },
-      "import_entity_changed": {
-        "title": "New electricity price entity",
-        "description": "These entries are still added to the price of the previous entity:\n\n{entries}\n\nWhat applies from {day}?",
+      "import_price_type": {
+        "title": "Electricity price entity changed",
+        "description": "What does {name} provide? This decides whether VAT and surcharges are added. Nothing changes for the time with the previous entity.",
         "data": {
-          "keep": "Surcharges and VAT"
+          "price_type": "Price of the entity"
         }
       },
-      "export_entity_changed": {
-        "title": "New feed-in tariff entity",
-        "description": "These entries still apply to exports:\n\n{entries}\n\nWhat applies from {day}?",
+      "export_price_type": {
+        "title": "Feed-in tariff entity changed",
+        "description": "What does {name} provide? This decides whether the market premium and deduction are added. Nothing changes for the time with the previous entity.",
         "data": {
-          "keep": "Deduction and fee"
+          "price_type": "Price of the entity"
+        }
+      },
+      "fee_end": {
+        "title": "Does direct marketing continue?",
+        "description": "A monthly direct marketing fee still applies.",
+        "data": {
+          "keep": "Monthly fee",
+          "end": "First day without the fee"
+        },
+        "data_description": {
+          "end": "Only needed if the fee ends."
+        }
+      },
+      "price_type": {
+        "title": "Market price or final price?",
+        "description": "VAT, surcharges, market premium and deduction are only added to entities that provide the market price. A changed answer also applies to all past hours with this entity.",
+        "data": {
+          "import": "Electricity price entity",
+          "export": "Feed-in tariff entity"
         }
       }
     },
@@ -210,7 +230,8 @@
       "price_zero": "The electricity price must be greater than 0.",
       "time_incomplete": "Enter both times or neither.",
       "duplicate": "This entry already exists.",
-      "time_equal": "Start and end are the same. For the whole day, leave both times empty."
+      "time_equal": "Start and end are the same. For the whole day, leave both times empty.",
+      "date_missing": "Enter the first day without the fee."
     },
     "abort": {
       "no_import_entity": "No price entity has been selected for the electricity price yet. This entry only adds to the price of an entity. Select one under \"Change settings\" first. Your fixed price is already the final price.",
@@ -306,16 +327,16 @@
         "12": "December"
       }
     },
-    "import_components": {
+    "price_type": {
       "options": {
-        "end": "End them: the new entity provides the final price, or I am going back to the fixed price",
-        "keep": "Keep them: the new entity also only provides the market price"
+        "market": "The market price: add the entries",
+        "final": "Already the final price: add nothing"
       }
     },
-    "export_components": {
+    "fee_end": {
       "options": {
-        "end": "End them: direct marketing ends, or the new entity already deducts them",
-        "keep": "Keep them: direct marketing continues"
+        "end": "Ends",
+        "keep": "Continues"
       }
     }
   }

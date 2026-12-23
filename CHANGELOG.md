@@ -7,7 +7,7 @@ Börsenpreise für Bezug und Einspeisung. Nutzt du einen Festpreis oder liefert 
 - Unter Konfigurieren → „Börsenpreis: Aufschläge, Marktprämie, Gebühren“ ergänzt du den Preis deiner Entität um Mehrwertsteuer und Aufschläge beim Bezug. Aufschläge können auf Uhrzeiten und Monate beschränkt sein, zum Beispiel für zeitvariable Netzentgelte.
 - Für die Direktvermarktung kannst du die Marktprämie je Monat, einen Abzug je kWh und eine monatliche Gebühr eintragen.
 - Jeder Eintrag hat einen Beginn und wirkt auf Wunsch auch rückwirkend.
-- Wechselst du die Preis-Entität, fragt die Integration, ob Aufschläge und Gebühren weiter gelten.
+- Wechselst du die Preis-Entität, fragt die Integration, ob die neue den Börsenpreis oder schon den Endpreis liefert.
 - Zwei neue Sensoren unter „Diagnose“ zeigen den fertigen Strompreis und die fertige Vergütung der letzten gerechneten Stunde.
 - Gerechnet wird weiter mit dem Mittel der Stunde. An der Börse gelten Viertelstundenpreise, deshalb kann das Ergebnis etwas von deiner Abrechnung abweichen.
 
