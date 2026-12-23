@@ -36,6 +36,8 @@ Alle Werte sind später unter *Konfigurieren* → *Einstellungen ändern* änder
 - Mit einer neuen Preis-Entität: Wähle sie aus und trage bei „Eigene Preise gelten ab“ den ersten Tag des neuen Tarifs ein. Davor gelten die Preise der alten Entität.
 - Falsche Entität gewählt: Wähle die richtige und speichere. Damit sie auch für die Zeit davor gilt, ändere danach „Eigene Preise gelten ab“ um einen Tag, speichere und stelle das richtige Datum wieder ein. Stand dort noch kein Datum, reicht es, das richtige einzutragen.
 
+Das Datum gilt für Strompreis und Vergütung gemeinsam, wenn du nur das Datum änderst. Haben beide verschiedene Beginne, ändere die Entität und das Datum in einem Schritt. Dann bleibt die andere unverändert.
+
 ### Falschen Preis berichtigen
 
 Unter *Konfigurieren* → *Preis für einen Zeitraum eintragen* legst du für Strompreis oder Vergütung einen festen Preis von einem Tag bis zu einem anderen fest. Er hat Vorrang vor Festpreis, Preis-Entität und „Einspeisevergütung ab“. Überschneiden sich Zeiträume, gilt der zuletzt eingetragene. So kannst du auch einen Tarif aus der Zeit vor der Installation nachtragen. Der Preis gilt immer für ganze Tage. Eingetragene Preise lassen sich im selben Menü löschen.
@@ -75,7 +77,7 @@ Jeder Eintrag gilt ab dem Tag, den du angibst, auch rückwirkend. Mehrwertsteuer
 
 #### Entität wechseln oder aussteigen
 
-Wählst du eine andere Preis-Entität und hast schon Einträge, fragt die Integration, ob die neue den Börsenpreis oder schon den Endpreis liefert. Beim Endpreis rechnet sie nichts dazu. Für die Zeit mit der alten Entität bleibt alles, wie es war. Die Antwort kannst du im selben Menü unter *Börsenpreis oder Endpreis?* ändern. Das gilt dann auch für vergangene Stunden mit dieser Entität.
+Wählst du eine andere Preis-Entität und hast schon Einträge, fragt die Integration, ob die neue den Börsenpreis oder schon den Endpreis liefert. Beim Endpreis rechnet sie nichts dazu. Hattest du vor dem Börsentarif eine Entität mit Endpreis, trage Steuer und Aufschläge erst ab dem ersten Tag des Börsentarifs ein. Für die Zeit mit der alten Entität bleibt alles, wie es war. Die Antwort kannst du im selben Menü unter *Börsenpreis oder Endpreis?* ändern. Das gilt dann auch für vergangene Stunden mit dieser Entität.
 
 Endet die Direktvermarktung, leere die Vergütungs-Entität oder wähle eine andere. Gilt noch eine monatliche Gebühr, fragt die Integration nach dem ersten Tag ohne Gebühr. Leerst du das Feld erst einige Tage nach dem Ende, trage die neue Vergütung für diese Tage als Zeitraum ein.
 
