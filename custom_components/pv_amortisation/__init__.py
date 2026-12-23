@@ -5,6 +5,7 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 
 from .const import CONF_PRICE_EXPORT, CONF_PRICE_IMPORT, DOMAIN, LOGGER, STORAGE_VERSION
@@ -23,9 +24,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: PVAmortisationConfigEntr
     entry.runtime_data = coordinator
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_create_background_task(
-        hass, coordinator.async_refresh(), f"{DOMAIN}_initial_calculation"
-    )
+
+    async def _async_calculate(_hass: HomeAssistant) -> None:
+        entry.async_create_background_task(
+            hass, coordinator.async_refresh(), f"{DOMAIN}_initial_calculation"
+        )
+
+    # Erst nach dem HA-Start rechnen: Vorher sind Preis-Entitäten evtl. noch
+    # nicht geladen und ihre Einheit ist unbekannt.
+    entry.async_on_unload(async_at_started(hass, _async_calculate))
     return True
 
 

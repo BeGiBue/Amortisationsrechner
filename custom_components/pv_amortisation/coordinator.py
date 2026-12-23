@@ -11,14 +11,14 @@ import json
 from typing import Any
 
 from homeassistant.components.recorder import get_instance
-from homeassistant.components.recorder.history import state_changes_during_period
+from homeassistant.components.recorder.history import get_significant_states
 from homeassistant.components.recorder.statistics import (
     get_metadata,
     statistics_during_period,
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, UnitOfEnergy
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -30,8 +30,12 @@ from .calc import (
     PriceSettings,
     PriceState,
     Summary,
+    clean_price_memory,
     convert_price,
     hour_savings,
+    is_timestamp,
+    is_valid_state,
+    parse_number,
     resolve_entity_price,
     summarize,
 )
@@ -80,6 +84,51 @@ def async_delete_house_issues(hass: HomeAssistant, entry_id: str, keep: str | No
 
 def _floor_hour(ts: float) -> float:
     return ts - (ts % HOUR)
+
+
+def _state_price(state: State, fallback_unit: str | None) -> float | None:
+    """Preis eines Zustands in €/kWh, umgerechnet mit seiner eigenen Einheit."""
+    value = parse_number(state.state)
+    if value is None:
+        return None
+    return convert_price(value, state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) or fallback_unit)
+
+
+def _load_price_steps(
+    hass: HomeAssistant,
+    entity_id: str,
+    start_ts: float,
+    end_ts: float,
+    fallback_unit: Any,
+) -> tuple[list[float], list[float]]:
+    """Liest den Verlauf einer Preis-Entität (läuft im Recorder-Thread).
+
+    Auch reine Attributänderungen: Eine berichtigte Einheit gilt ab ihrer Stunde.
+    Fehlt die Einheit (zeitweise oder weil HA Attribute über 16 KB nicht
+    speichert), gilt die letzte bekannte, sonst `fallback_unit`.
+    """
+    states = get_significant_states(
+        hass,
+        dt_util.utc_from_timestamp(start_ts),
+        dt_util.utc_from_timestamp(end_ts),
+        [entity_id],
+        include_start_time_state=True,
+        significant_changes_only=False,
+    ).get(entity_id, [])
+    states.reverse()
+    times: list[float] = []
+    prices: list[float] = []
+    unit = fallback_unit
+    while states:
+        state = states.pop()  # verbrauchte Einträge samt Attributen freigeben
+        if (number := parse_number(state.state)) is None:
+            continue  # unavailable, unknown, nan
+        unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) or unit
+        price = convert_price(number, unit)
+        if not prices or prices[-1] != price:
+            times.append(state.last_updated.timestamp())
+            prices.append(price)
+    return times, prices
 
 
 def _value_at(steps: tuple[list[float], list[float]], ts: float) -> float | None:
@@ -150,7 +199,12 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             assert self._state is not None
             stored_prices = await self._price_store.async_load()
             if stored_prices is not None:
-                self._prices = stored_prices
+                self._prices, dropped = clean_price_memory(stored_prices)
+                if dropped:
+                    LOGGER.warning(
+                        "Preisdatei enthielt %s ungültige Einträge, sie werden ignoriert",
+                        dropped,
+                    )
             uses_entities = bool(
                 self.conf.get(CONF_PRICE_IMPORT_ENTITY)
                 or self.conf.get(CONF_PRICE_EXPORT_ENTITY)
@@ -206,9 +260,16 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
 
     async def _async_load(self) -> None:
         stored = await self._store.async_load()
-        self._state = stored or self._fresh_state()
-        if stored is None:
-            await self._store.async_save(self._state)
+        if is_valid_state(stored):
+            self._state = stored
+            return
+        installed_at = None
+        if stored:
+            LOGGER.warning("Gespeicherter Rechenstand ist beschädigt, rechne komplett neu")
+            if isinstance(stored, dict) and is_timestamp(stored.get("installed_at")):
+                installed_at = stored["installed_at"]
+        self._state = self._fresh_state(installed_at)
+        await self._store.async_save(self._state)
 
     def _reset(self) -> None:
         assert self._state is not None
@@ -279,7 +340,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             own_prices_from=self.own_prices_from,
             feed_in_from=_local_midnight_ts(self.conf.get(CONF_FEED_IN_FROM)),
         )
-        price_units = await self._async_price_units()
+        statistic_units = await self._async_statistic_units()
         house_first = await self._async_house_first(stats, start)
         LOGGER.info(
             "Berechne Ersparnis von %s bis %s",
@@ -290,15 +351,15 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         while cursor < end:
             chunk_end = min(cursor + CHUNK_DAYS * 86400, end)
             hours = await self._async_fetch_hours(
-                stats, cursor, chunk_end, price_units, house_first
+                stats, cursor, chunk_end, statistic_units, house_first
             )
             # Auf Kopien rechnen und erst nach dem Block übernehmen und sichern.
             # Scheitert ein späterer Block, setzt der nächste Versuch genau hier
             # fort, ohne schon gerechnete Tage doppelt zu zählen.
             daily = dict(self._state["daily"])
             pstate = PriceState(
-                self._state["last_import_price"],
-                self._state["last_export_price"],
+                self._state.get("last_import_price"),
+                self._state.get("last_export_price"),
                 dict(self._state["source_counts"]),
             )
             processed_until = self._state["processed_until"]
@@ -410,8 +471,12 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             first = max(first, _floor_hour(commissioning))
         return first
 
-    async def _async_price_units(self) -> dict[str, str | None]:
-        """Einheit der Preis-Entitäten (Statistik-Metadaten, sonst Attribut)."""
+    async def _async_statistic_units(self) -> dict[str, str | None]:
+        """Preis-Entitäten und die Einheit ihrer Langzeitstatistik.
+
+        Gilt nur für Statistikwerte. Ändert ein Sensor seine Einheit, behält die
+        Statistik die alte. Verlauf und aktueller Wert bringen ihre eigene mit.
+        """
         entities = [
             e
             for e in (
@@ -427,50 +492,38 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         )
         units: dict[str, str | None] = {}
         for ent in entities:
-            state = self.hass.states.get(ent)
-            unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if state else None
             if ent in meta:
-                unit = meta[ent][1].get("unit_of_measurement") or unit
-            units[ent] = unit
-            if ent not in meta:
+                units[ent] = meta[ent][1].get("unit_of_measurement")
+            else:
+                units[ent] = None
                 LOGGER.info(
-                    "%s hat keine Langzeitstatistik, nutze den Zustandsverlauf des "
-                    "Recorders (davor gilt der Festpreis)",
+                    "%s hat keine Langzeitstatistik, nutze Zustandsverlauf und "
+                    "gemerkte Preise",
                     ent,
                 )
         return units
 
     async def _async_state_steps(
-        self, entity_id: str, start_ts: float, end_ts: float
+        self, entity_id: str, start_ts: float, end_ts: float, statistic_unit: str | None
     ) -> tuple[list[float], list[float]]:
-        """Zustandsverlauf als Treppenfunktion (Zeitpunkte, Werte)."""
-        result = await get_instance(self.hass).async_add_executor_job(
-            lambda: state_changes_during_period(
-                self.hass,
-                dt_util.utc_from_timestamp(start_ts),
-                dt_util.utc_from_timestamp(end_ts),
-                entity_id,
-                no_attributes=True,
-                include_start_time_state=True,
-            )
+        """Preisverlauf als Treppenfunktion (Zeitpunkte, Preise in €/kWh)."""
+        current = self.hass.states.get(entity_id)
+        current_unit = current.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if current else None
+        return await get_instance(self.hass).async_add_executor_job(
+            _load_price_steps,
+            self.hass,
+            entity_id,
+            start_ts,
+            end_ts,
+            current_unit or statistic_unit,
         )
-        times: list[float] = []
-        values: list[float] = []
-        for state in result.get(entity_id, []):
-            try:
-                value = float(state.state)
-            except (TypeError, ValueError):
-                continue  # unavailable / unknown
-            times.append(state.last_changed.timestamp())
-            values.append(value)
-        return times, values
 
     async def _async_fetch_hours(
         self,
         stats: EnergyStats,
         start_ts: float,
         end_ts: float,
-        price_units: dict[str, str | None],
+        statistic_units: dict[str, str | None],
         house_first: float | None = None,
     ) -> dict[float, HourData]:
         """Holt alle Stundenwerte im Bereich und fasst sie je Stunde zusammen."""
@@ -489,7 +542,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             {"energy": UnitOfEnergy.KILO_WATT_HOUR},
             {"change"},
         )
-        price_ids = {e for e in price_units if e}
+        price_ids = {e for e in statistic_units if e}
         prices = {}
         if price_ids:
             prices = await instance.async_add_executor_job(
@@ -501,9 +554,9 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             if stat_id is None:
                 return {}
             return {
-                _ts(r["start"]): float(r[key])
+                _ts(r["start"]): value
                 for r in rows.get(stat_id, [])
-                if r.get(key) is not None
+                if (value := parse_number(r.get(key))) is not None
             }
 
         hours: dict[float, HourData] = {}
@@ -558,33 +611,30 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             if not ent:
                 continue
             memory = self._prices.setdefault(kind, {})
-            unit = price_units.get(ent)
             means = series(prices, ent, "mean")
             missing = [ts for ts in hours if ts not in means]
             steps = (
-                await self._async_state_steps(ent, min(missing), max(missing) + HOUR)
+                await self._async_state_steps(
+                    ent, min(missing), max(missing) + HOUR, statistic_units.get(ent)
+                )
                 if missing
                 else ([], [])
             )
             current_value: float | None = None
             current_since: float | None = None
             if (state := self.hass.states.get(ent)) is not None:
-                try:
-                    current_value = convert_price(float(state.state), unit)
-                    current_since = state.last_changed.timestamp()
-                except (TypeError, ValueError):
-                    pass
+                current_value = _state_price(state, statistic_units.get(ent))
+                current_since = state.last_changed.timestamp()
             memory_keys = sorted(int(k) for k in memory)
             own_from = self.own_prices_from
             for ts in sorted(hours):
                 if ts < own_from:
                     continue  # vor "Eigene Preise gelten ab" gilt nur der Festpreis
                 # Wert am Ende der Stunde: eine Änderung gilt ab ihrer Stunde.
-                raw_history = _value_at(steps, ts + HOUR - 1)
                 price, source = resolve_entity_price(
                     ts,
-                    convert_price(means[ts], unit) if ts in means else None,
-                    convert_price(raw_history, unit) if raw_history is not None else None,
+                    convert_price(means[ts], statistic_units.get(ent)) if ts in means else None,
+                    _value_at(steps, ts + HOUR - 1),
                     memory,
                     memory_keys,
                     current_value,

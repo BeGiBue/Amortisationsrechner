@@ -1,8 +1,10 @@
 """Liest die Konfiguration des Energie-Dashboards.
 
-Unterstützt das alte Netzformat (flow_from/flow_to) und das neue,
-vereinheitlichte Netzformat (stat_energy_from/stat_energy_to direkt an der
-Netzquelle), sowie Batterien mit Gesamt- oder Richtungszählern.
+Unterstützt die Quellenliste bis Home Assistant 2026.12 (`energy_sources` mit
+type grid/solar/battery/home) und ab 2027.1 (`sources` mit resource und type
+meter/production/storage/home). Netzquellen gibt es im alten Format
+(flow_from/flow_to) und vereinheitlicht (stat_energy_from/stat_energy_to direkt
+an der Quelle), Batterien mit Gesamt- oder Richtungszählern.
 """
 
 from __future__ import annotations
@@ -15,6 +17,14 @@ from homeassistant.core import HomeAssistant
 from .const import LOGGER
 
 ENERGY_DOMAIN = "energy"
+
+# Quellenarten ab Home Assistant 2027.1 -> Bezeichnung davor
+_ELECTRICITY_KINDS = {
+    "meter": "grid",
+    "production": "solar",
+    "storage": "battery",
+    "home": "home",
+}
 
 
 @dataclass
@@ -71,6 +81,18 @@ def _flow(stat: str | None, money: str | None, generated: dict[str, str]) -> Pri
     return PricedFlow(stat, money or generated.get(stat))
 
 
+def _electricity_sources(prefs: dict[str, Any]) -> list[tuple[str | None, dict[str, Any]]]:
+    """Stromquellen beider Formate als (Art in alter Bezeichnung, Quelle)."""
+    result: list[tuple[str | None, dict[str, Any]]] = []
+    for src in prefs.get("sources") or prefs.get("energy_sources") or []:
+        if "resource" not in src:
+            result.append((src.get("type"), src))
+        elif src["resource"] == "electricity":
+            # Gas, Wasser und Wärme haben ebenfalls type "meter"
+            result.append((_ELECTRICITY_KINDS.get(src.get("type")), src))
+    return result
+
+
 async def async_get_energy_stats(hass: HomeAssistant) -> EnergyStats:
     """Liest die aktuelle Dashboard-Konfiguration."""
     from homeassistant.components.energy.data import async_get_manager
@@ -80,8 +102,7 @@ async def async_get_energy_stats(hass: HomeAssistant) -> EnergyStats:
     generated = _cost_sensors(hass)
     stats = EnergyStats()
 
-    for src in prefs.get("energy_sources", []):
-        kind = src.get("type")
+    for kind, src in _electricity_sources(prefs):
         if kind == "solar":
             if src.get("stat_energy_from"):
                 stats.solar.append(src["stat_energy_from"])

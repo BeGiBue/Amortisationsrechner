@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import bisect
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-import bisect
 import math
+from typing import Any
 
 
 @dataclass
@@ -100,13 +101,22 @@ def hour_savings(h: HourData, cfg: PriceSettings, st: PriceState) -> float:
     return self_kwh * ip + h.grid_export * ep
 
 
-def convert_price(value: float, unit: str | None) -> float:
+def parse_number(value: Any) -> float | None:
+    """Zahl oder None, wenn der Wert keine endliche Zahl ist (z. B. nan, unavailable)."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def convert_price(value: float, unit: Any) -> float:
     """Rechnet einen Preis nach €/kWh um (ct/kWh, €/MWh, €/Wh).
 
-    Ohne Einheit: Werte ab 1 gelten als ct/kWh (kein realer Strompreis liegt
+    Ohne (lesbare) Einheit: Werte ab 1 gelten als ct/kWh (kein realer Strompreis liegt
     bei 1 €/kWh), kleinere als €/kWh.
     """
-    if not unit:
+    if not unit or not isinstance(unit, str):
         return value / 100 if abs(value) >= 1 else value
     u = unit.lower().replace(" ", "")
     if "ct" in u or "cent" in u:
@@ -189,7 +199,10 @@ def payback_date(
         return None
     per_day = window_sum / days
     remaining = investment - running
-    return today + timedelta(days=math.ceil(remaining / per_day))
+    try:
+        return today + timedelta(days=math.ceil(remaining / per_day))
+    except (OverflowError, ValueError):
+        return None  # Datum hinter dem Jahr 9999 lässt sich nicht darstellen
 
 
 def resolve_entity_price(
@@ -223,3 +236,62 @@ def resolve_entity_price(
     if i:
         return memory[str(memory_keys[i - 1])], "carried"
     return None, "none"
+
+
+def is_valid_state(stored: Any) -> bool:
+    """Prüft einen geladenen Rechenstand auf Aufbau und endliche Zahlen."""
+    if not isinstance(stored, dict) or not isinstance(stored.get("signature"), str):
+        return False
+    if not is_timestamp(stored.get("installed_at")):
+        return False
+    for key in ("processed_until", "history_start", "house_first"):
+        if stored.get(key) is not None and not is_timestamp(stored[key]):
+            return False
+    counts = stored.get("source_counts")
+    if not isinstance(counts, dict) or not all(_is_number(v) for v in counts.values()):
+        return False
+    daily = stored.get("daily")
+    if not isinstance(daily, dict):
+        return False
+    for day, value in daily.items():
+        try:
+            date.fromisoformat(day)
+        except (TypeError, ValueError):
+            return False
+        if not _is_number(value):
+            return False
+    return math.isfinite(sum(daily.values()))
+
+
+def clean_price_memory(stored: Any) -> tuple[dict[str, dict[str, float]], int]:
+    """Gemerkte Preise ohne ungültige Einträge und die Zahl der verworfenen."""
+    result: dict[str, dict[str, float]] = {"import": {}, "export": {}}
+    dropped = 0
+    for kind, memory in result.items():
+        entries = stored.get(kind) if isinstance(stored, dict) else None
+        if not isinstance(entries, dict):
+            dropped += 1
+            continue
+        for key, value in entries.items():
+            if _is_hour_key(key) and _is_number(value):
+                memory[key] = value
+            else:
+                dropped += 1
+    return result, dropped
+
+
+def _is_hour_key(key: Any) -> bool:
+    """Schlüssel der Preisdatei: Sekunden seit 1970 ohne führende Nullen."""
+    return isinstance(key, str) and key.isdecimal() and str(int(key)) == key
+
+
+def is_timestamp(value: Any) -> bool:
+    return _is_number(value) and 0 < value < 1e10
+
+
+def _is_number(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )

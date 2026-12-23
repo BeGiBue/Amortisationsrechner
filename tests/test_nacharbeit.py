@@ -12,7 +12,6 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
-from homeassistant.components.energy.data import async_get_manager
 from homeassistant.components.recorder.models import StatisticMeanType
 from homeassistant.components.recorder.statistics import async_import_statistics
 from homeassistant.core import HomeAssistant
@@ -22,6 +21,7 @@ from homeassistant.util import dt as dt_util
 from custom_components.pv_amortisation.const import DOMAIN
 from custom_components.pv_amortisation.coordinator import PVAmortisationCoordinator
 
+from .common import async_set_dashboard
 from .test_integration import LEGACY, _value
 
 # Pro Stunde wie in test_integration: 1 kWh PV, 0,4 kWh Einspeisung, 0,5 kWh
@@ -59,11 +59,10 @@ async def _base(hass, hours, skip_pv=(), house=None):
         meta_start = start + timedelta(hours=first_hour)
         _import(hass, "sensor.house", "kWh", "energy", meta_start, hours - first_hour, per_hour, skip)
     await async_wait_recording_done(hass)
-    manager = await async_get_manager(hass)
     sources = [{"type": "solar", "stat_energy_from": "sensor.pv"}, LEGACY]
     if house is not None:
         sources.append({"type": "home", "stat_energy_to": "sensor.house"})
-    await manager.async_update({"energy_sources": sources})
+    await async_set_dashboard(hass, sources)
     return start
 
 

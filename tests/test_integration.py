@@ -19,6 +19,8 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.pv_amortisation.const import DOMAIN
 
+from .common import async_set_dashboard
+
 HOURS = 48
 # Pro Stunde: 1 kWh PV, 0,4 kWh Einspeisung, 0,5 kWh Bezug, Festpreis 0,30 €/kWh,
 # Vergütung 0,08 €/kWh -> Eigenverbrauch 0,6 kWh.
@@ -92,11 +94,10 @@ async def _setup(
     hass.states.async_set("sensor.tibber", "25", {"unit_of_measurement": "ct/kWh"})
     await async_wait_recording_done(hass)
 
-    manager = await async_get_manager(hass)
     sources = [{"type": "solar", "stat_energy_from": "sensor.pv"}, grid]
     if home:
         sources.append({"type": "home", "stat_energy_to": home})
-    await manager.async_update({"energy_sources": sources})
+    await async_set_dashboard(hass, sources)
 
     entry = MockConfigEntry(domain=DOMAIN, title="PV Amortisation", data={}, version=version,
                             options={"investment": 1000, "start_savings": 50,
@@ -192,9 +193,8 @@ async def test_migration_v1_prices_to_cent(ha, hass: HomeAssistant) -> None:
 
 async def test_config_flow_creates_entry(ha, hass: HomeAssistant) -> None:
     """Einrichtung mit Werten wie im echten Dialog (ct/kWh, Datum)."""
-    manager = await async_get_manager(hass)
-    await manager.async_update(
-        {"energy_sources": [{"type": "solar", "stat_energy_from": "sensor.pv"}, LEGACY]}
+    await async_set_dashboard(
+        hass, [{"type": "solar", "stat_energy_from": "sensor.pv"}, LEGACY]
     )
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {
