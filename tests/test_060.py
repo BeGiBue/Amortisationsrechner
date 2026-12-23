@@ -466,6 +466,54 @@ async def test_lost_database_and_replaced_meters_keep_savings(
     assert _total(hass) < before
 
 
+async def test_replaced_meter_after_days_of_operation(
+    ha, hass: HomeAssistant, freezer
+) -> None:
+    """Der Schutz gilt auch für Tage, die Stunde für Stunde gewachsen sind."""
+    freezer.move_to(dt_util.start_of_local_day() + timedelta(hours=12, minutes=30))
+    start = _now_hour() - timedelta(hours=48)
+    for sid, per_hour in (("pv", 1.0), ("grid_in", 0.5), ("grid_out", 0.4)):
+        _import(hass, f"sensor.{sid}", "kWh", "energy", start, 100, per_hour)
+    _import(hass, "sensor.pv2", "kWh", "energy", start + timedelta(hours=77), 23, 1.0)
+    await async_wait_recording_done(hass)
+    await async_set_dashboard(hass, [{"type": "solar", "stat_energy_from": "sensor.pv"}, LEGACY])
+    entry = await _entry(hass)
+    for _ in range(30):
+        await _next_hours(hass, entry, freezer)
+    before = _total(hass)
+    await async_set_dashboard(hass, [{"type": "solar", "stat_energy_from": "sensor.pv2"}, LEGACY])
+    for _ in range(12):
+        await _next_hours(hass, entry, freezer)
+    assert _total(hass) == pytest.approx(before + 12 * PER_HOUR, abs=0.01)
+
+
+@pytest.mark.parametrize("age", [2, 30])
+async def test_old_days_stay_after_update_with_young_statistics(
+    ha, hass: HomeAssistant, freezer, age
+) -> None:
+    """PV-Zähler kurz vor dem Update getauscht: alte Tage bleiben auch in den Tagen danach."""
+    freezer.move_to(dt_util.start_of_local_day() + timedelta(hours=12, minutes=30))
+    start = _now_hour() - timedelta(hours=age)
+    for sid, per_hour in (("pv", 1.0), ("grid_in", 0.5), ("grid_out", 0.4)):
+        _import(hass, f"sensor.{sid}", "kWh", "energy", start, 150, per_hour)
+    await async_wait_recording_done(hass)
+    await async_set_dashboard(hass, [{"type": "solar", "stat_energy_from": "sensor.pv"}, LEGACY])
+    entry = await _entry(hass)
+    first = dt_util.as_local(start).date()
+    old = {(first - timedelta(days=i)).isoformat(): 5.0 for i in range(6)}
+    today = dt_util.now().date().isoformat()
+    await _downgrade(hass, entry, {today: 0.1, **old})
+    for _ in range(20):
+        await _next_hours(hass, entry, freezer, 5)
+    daily = entry.runtime_data._state["daily"]
+    assert {d: daily[d] for d in old} == pytest.approx(old)
+    total = _total(hass)
+    await _set_options(hass, entry, price_corrections=[
+        {"kind": "import", "start": "2020-01-01", "end": "2020-01-02", "price": 10}
+    ])
+    assert _total(hass) == pytest.approx(total)
+
+
 async def test_recalculate_without_statistics_keeps_values(ha, hass: HomeAssistant) -> None:
     await _recent(hass)
     entry = await _entry(hass)

@@ -42,6 +42,7 @@ class Ledger:
         until = self.until
         for day, hours in days.items():
             old_rows = self.day_rows.get(day)
+            replaced = False
             known = until is not None and any(h.start < until for h in hours)
             if known:
                 rows = _count_rows(hours)
@@ -49,7 +50,7 @@ class Ledger:
                     rows.get(role, 0) >= number for role, number in old_rows.items()
                 ):
                     self._remove_day(day, hours[0].start, day_of)
-                    old_rows = None
+                    old_rows, replaced = None, True
                 else:
                     hours = [h for h in hours if h.start >= until]
             for h in hours:
@@ -61,7 +62,7 @@ class Ledger:
             total = dict(old_rows or {})
             for role, number in _count_rows(hours).items():
                 total[role] = total.get(role, 0) + number
-            if old_rows is not None or not known:
+            if old_rows is not None or replaced or not known:
                 self.day_rows[day] = total
 
     def _remove_day(self, day: str, around: float, day_of: Callable[[float], str]) -> None:

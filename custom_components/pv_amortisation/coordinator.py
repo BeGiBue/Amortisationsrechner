@@ -603,7 +603,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                 pstate = PriceState(day_counts.setdefault(day, {}))
                 daily[day] = daily.get(day, 0.0) + hour_savings(h, cfg, pstate)
             await asyncio.sleep(0)  # andere Aufgaben zwischendurch dranlassen
-        if first_day is None and self._ledger.hours:
+        if self._ledger.hours:
             first_known = _day(min(self._ledger.hours))
             legacy = {
                 day: value
@@ -612,8 +612,13 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             }
             # Beginnt die Statistik später als früher, ist ihr erster Tag unvollständig
             if any(day < first_known for day in legacy):
+                revalued = first_day.isoformat() if first_day else ""
                 daily.update(
-                    {d: v for d, v in legacy.items() if d < first_known or v > daily.get(d, 0.0)}
+                    {
+                        d: v
+                        for d, v in legacy.items()
+                        if d >= revalued and (d < first_known or v > daily.get(d, 0.0))
+                    }
                 )
         assert self._ledger.until is not None
         keep_from = self._reread_day(self._ledger.until).isoformat()

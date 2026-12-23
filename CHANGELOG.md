@@ -7,9 +7,9 @@ Nach dem Update liest die Integration einmal alle Stunden neu ein. Bis dahin zei
 Zwei Dinge kann das Update nicht wissen:
 
 - Hast du schon einmal einen Zähler im Energie-Dashboard getauscht, können sich alte Werte ändern. Notiere vorher „Ersparnis gesamt“ und vergleiche danach. Fehlt etwas, zähle die Differenz bei „Ersparnis vor Statistikbeginn“ dazu.
-- Hast du schon einmal den Festpreis geändert, gilt der letzte bisher für die ganze Zeit. Trage frühere Preise als Zeitraum ein.
+- Hast du schon einmal den Festpreis geändert, gilt der letzte bisher für die ganze Zeit. Trage frühere Preise als Zeitraum ein. Tage, für die Home Assistant keine Statistik mehr hat, behalten aber ihren alten Betrag.
 
-Zurück zu 0.5.1 geht. Eingetragene Zeiträume und alte Festpreise rechnet 0.5.1 aber nicht mit.
+Zurück zu 0.5.1 geht. Eingetragene Zeiträume, alte Festpreise und früher gewählte Preis-Entitäten rechnet 0.5.1 aber nicht mit. Aktualisierst du danach wieder auf 0.6.0, sind alte Festpreise und die Zuordnung früherer Entitäten verloren.
 
 ### Preise
 
