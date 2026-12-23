@@ -1,4 +1,10 @@
+<img src="docs/assets/logo-160.png" alt="" width="160">
+
 # PV Amortisation für Home Assistant
+
+[![HACS](https://img.shields.io/badge/HACS-Custom-0a6070.svg)](https://hacs.xyz)
+[![Validierung](https://github.com/BeGiBue/Amortisationsrechner/actions/workflows/ci.yml/badge.svg)](https://github.com/BeGiBue/Amortisationsrechner/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/BeGiBue/Amortisationsrechner?color=0a6070)](https://github.com/BeGiBue/Amortisationsrechner/releases)
 
 Berechnet, wie viel deine PV-Anlage schon eingespart hat und wann sie sich bezahlt macht. Alle Energiemengen kommen aus dem Energie-Dashboard von Home Assistant, auch die bereits aufgezeichnete Vergangenheit. Die Preise trägst du in der Integration ein.
 
@@ -72,3 +78,7 @@ Die Integration liest die Konfiguration des Energie-Dashboards über interne Hom
 ```
 python -m pytest tests
 ```
+
+## Lizenz
+
+[AGPL-3.0-only](LICENSE)
