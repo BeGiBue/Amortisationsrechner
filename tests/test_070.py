@@ -19,8 +19,9 @@ from custom_components.pv_amortisation.labels import component_label
 
 from .test_060 import _menu, _next_hours, _recent, _set_options
 from .test_fix_051 import _since
-from .test_integration import _import_mean, _value
-from .test_nacharbeit import _entry, _total
+from .common import async_set_dashboard
+from .test_integration import LEGACY, _import_mean, _value
+from .test_nacharbeit import _entry, _import, _total
 
 DAY = "2026-12-23"
 
@@ -216,6 +217,32 @@ async def test_monthly_fee(ha, hass: HomeAssistant, freezer) -> None:
     await _set_options(hass, entry, commissioning_date=today.isoformat())
     fee = pc.PriceComponents(items).fees(today, today)[today.isoformat()]
     assert _total(hass) == pytest.approx(daily[today.isoformat()] - fee, abs=0.01)
+
+
+@pytest.mark.parametrize("zone", ["Europe/Berlin", "Asia/Kolkata"])
+async def test_fee_only_for_days_with_values(ha, hass: HomeAssistant, freezer, zone) -> None:
+    """Junge Anlage: stündliche Läufe ziehen dieselben Tage ab wie eine Neubewertung."""
+    await hass.config.async_set_time_zone(zone)
+    freezer.move_to(dt_util.start_of_local_day() + timedelta(hours=22, minutes=20))
+    start = dt_util.utcnow().replace(minute=0, second=0) - timedelta(hours=5)
+    for sid, per_hour in (("pv", 1.0), ("grid_in", 0.5), ("grid_out", 0.4)):
+        _import(hass, f"sensor.{sid}", "kWh", "energy", start, 40, per_hour)
+    await async_wait_recording_done(hass)
+    await async_set_dashboard(hass, [{"type": "solar", "stat_energy_from": "sensor.pv"}, LEGACY])
+    fee = {"type": pc.EXPORT_FEE, "value": 30, "start": "2020-01-01"}
+    entry = await _entry(hass, price_components=[fee])
+    first = dt_util.now().date().isoformat()
+    for _ in range(6):
+        await _next_hours(hass, entry, freezer)
+        coordinator = entry.runtime_data
+        daily = dict(coordinator._state["daily"])
+        assert min(daily) == first
+        last = coordinator._ledger.until - 3600
+        assert max(daily) == dt_util.as_local(
+            dt_util.utc_from_timestamp(last)).date().isoformat()
+        coordinator._state["signature"] = ""
+        await coordinator.async_refresh()
+        assert coordinator._state["daily"] == pytest.approx(daily)
 
 
 async def _add(hass, entry, choice, **values):

@@ -649,10 +649,11 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                 )
         assert self._ledger.until is not None
         if daily:
-            first_fee = first_day or date.fromisoformat(min(daily))
+            # Nicht für Tage vor den ersten Werten und nur bis zur letzten Stunde
+            first_fee = max(first_day or date.min, date.fromisoformat(min(daily)))
             if commissioning:
                 first_fee = max(first_fee, _local_time(commissioning).date())
-            last = _local_time(self._ledger.until - 1).date()
+            last = _local_time(self._ledger.until - HOUR).date()
             for day, fee in components.fees(first_fee, last).items():
                 daily[day] = daily.get(day, 0.0) - fee
         keep_from = self._reread_day(self._ledger.until).isoformat()
