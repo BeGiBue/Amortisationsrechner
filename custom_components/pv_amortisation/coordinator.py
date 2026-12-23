@@ -514,8 +514,15 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                 LOGGER.debug("Noch keine PV-Statistik vorhanden")
                 self._draft = None  # nichts zu lesen, alten Stand behalten
                 return None
-            ledger.meters = stats.meters
+            ledger.meters = ledger.last_meters = stats.meters
         else:
+            if ledger.last_meters != stats.meters:
+                # Der neue Zähler kennt die letzten Stunden nicht. Sie müssen
+                # gesichert sein, bevor es weitergeht, sonst fehlen sie nach
+                # einem Absturz.
+                ledger.last_meters = stats.meters
+                if ledger is self._ledger:
+                    await self._ledger_store.async_save()
             start = max(
                 _day_start(self._reread_day(ledger.until)),
                 min(ledger.hours, default=0),

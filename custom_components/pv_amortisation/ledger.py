@@ -26,6 +26,8 @@ class Ledger:
     day_rows: dict[str, dict[str, int]] = field(default_factory=dict)
     # Zähler beim vollständigen Einlesen, um einen späteren Tausch zu erkennen
     meters: dict[str, list[str]] = field(default_factory=dict)
+    # Zähler beim letzten Einlesen
+    last_meters: dict[str, list[str]] = field(default_factory=dict)
     # Tageswerte aus 0.5, für die es keine Statistik mehr gibt
     legacy_daily: dict[str, float] = field(default_factory=dict)
 
@@ -45,7 +47,8 @@ class Ledger:
             replaced = False
             known = until is not None and any(h.start < until for h in hours)
             if known:
-                rows = _count_rows(hours)
+                # Neue Stunden nicht mitzählen, sie verdecken sonst fehlende alte
+                rows = _count_rows([h for h in hours if h.start < until])
                 if old_rows is not None and all(
                     rows.get(role, 0) >= number for role, number in old_rows.items()
                 ):
@@ -85,6 +88,7 @@ class Ledger:
             "complete": self.complete,
             "day_rows": self.day_rows,
             "meters": self.meters,
+            "last_meters": self.last_meters,
             "legacy_daily": self.legacy_daily,
         }
 
@@ -109,6 +113,7 @@ class Ledger:
             return cls(), dropped + 1
         day_rows = stored.get("day_rows")
         meters = stored.get("meters")
+        last_meters = stored.get("last_meters")
         legacy = stored.get("legacy_daily")
         return cls(
             hours=hours,
@@ -120,6 +125,7 @@ class Ledger:
                 if isinstance(rows, dict) and all(is_number(n) for n in rows.values())
             },
             meters=meters if isinstance(meters, dict) else {},
+            last_meters=last_meters if isinstance(last_meters, dict) else {},
             legacy_daily={
                 day: value
                 for day, value in (legacy.items() if isinstance(legacy, dict) else ())

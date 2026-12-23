@@ -466,25 +466,50 @@ async def test_lost_database_and_replaced_meters_keep_savings(
     assert _total(hass) < before
 
 
-async def test_replaced_meter_after_days_of_operation(
-    ha, hass: HomeAssistant, freezer
-) -> None:
-    """Der Schutz gilt auch für Tage, die Stunde für Stunde gewachsen sind."""
+async def _operation_then_new_meter(hass, freezer, hours, gap):
+    """Stündlicher Betrieb, danach neuer PV-Zähler, der nur neue Stunden kennt."""
     freezer.move_to(dt_util.start_of_local_day() + timedelta(hours=12, minutes=30))
     start = _now_hour() - timedelta(hours=48)
     for sid, per_hour in (("pv", 1.0), ("grid_in", 0.5), ("grid_out", 0.4)):
         _import(hass, f"sensor.{sid}", "kWh", "energy", start, 100, per_hour)
-    _import(hass, "sensor.pv2", "kWh", "energy", start + timedelta(hours=77), 23, 1.0)
+    new = start + timedelta(hours=47 + hours)
+    _import(hass, "sensor.pv2", "kWh", "energy", new, 53 - hours, 1.0)
     await async_wait_recording_done(hass)
     await async_set_dashboard(hass, [{"type": "solar", "stat_energy_from": "sensor.pv"}, LEGACY])
     entry = await _entry(hass)
-    for _ in range(30):
+    for _ in range(hours):
         await _next_hours(hass, entry, freezer)
     before = _total(hass)
     await async_set_dashboard(hass, [{"type": "solar", "stat_energy_from": "sensor.pv2"}, LEGACY])
-    for _ in range(12):
+    await _next_hours(hass, entry, freezer, gap)
+    return entry, before
+
+
+@pytest.mark.parametrize(("hours", "gap"), [(30, 1), (20, 8)])
+async def test_replaced_meter_after_days_of_operation(
+    ha, hass: HomeAssistant, freezer, hours, gap
+) -> None:
+    """Der Schutz gilt auch für Tage, die Stunde für Stunde gewachsen sind.
+
+    Auch wenn danach mehrere neue Stunden auf einmal dazukommen.
+    """
+    entry, before = await _operation_then_new_meter(hass, freezer, hours, gap)
+    for _ in range(11):
         await _next_hours(hass, entry, freezer)
-    assert _total(hass) == pytest.approx(before + 12 * PER_HOUR, abs=0.01)
+    assert _total(hass) == pytest.approx(before + (11 + gap) * PER_HOUR, abs=0.01)
+
+
+async def test_crash_after_replaced_meter(ha, hass: HomeAssistant, freezer) -> None:
+    entry, before = await _operation_then_new_meter(hass, freezer, 20, 1)
+    # Absturz: Beim Entladen wird nichts mehr gesichert
+    entry.runtime_data._ledger_store._closed = True
+    entry.runtime_data._ledger_store._pending = False
+    entry.runtime_data._ledger_store._store._async_cleanup_delay_listener()
+    entry.runtime_data._ledger_store._store._async_cleanup_final_write_listener()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await _next_hours(hass, entry, freezer)
+    assert _total(hass) == pytest.approx(before + 2 * PER_HOUR, abs=0.01)
 
 
 @pytest.mark.parametrize("age", [2, 30])

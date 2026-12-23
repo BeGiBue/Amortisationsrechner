@@ -108,7 +108,7 @@ Attribute von „Ersparnis gesamt“:
 
 Beim ersten Start liest die Integration die gesamte Statistik im Hintergrund. Bis alles fertig ist, sind die Sensoren „nicht verfügbar“. Danach sucht sie alle 30 Minuten nach neuen Stunden.
 
-Eigenverbrauch und Einspeisung speichert sie für jede Stunde selbst. Alte Stunden bleiben so erhalten, auch wenn du einen Zähler tauschst, einen Sensor umbenennst oder Home Assistant eine neue Datenbank anlegt. Änderst du Preise, bleiben die gespeicherten Energiemengen gleich.
+Eigenverbrauch und Einspeisung speichert sie für jede Stunde selbst. Alte Stunden bleiben so erhalten, auch wenn du einen Zähler tauschst, einen Sensor umbenennst oder Home Assistant eine neue Datenbank anlegt. Nur Stunden, in denen beim Tausch kein Zähler lief, können etwas zu hoch oder zu niedrig sein. Änderst du Preise, bleiben die gespeicherten Energiemengen gleich.
 
 Die letzten 3 Tage liest sie bei jeder neuen Stunde noch einmal, damit verspätete Werte mitzählen. Kommen Werte noch später, drücke „Neu berechnen“.
 
