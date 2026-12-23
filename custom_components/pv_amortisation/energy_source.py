@@ -46,16 +46,16 @@ class EnergyStats:
         return ids
 
     @property
-    def meters(self) -> list[list[str | None]]:
-        """Alle Zähler nach Aufgabe, um einen Tausch zu erkennen."""
-        return [
-            sorted(self.solar),
-            sorted(self.grid_import),
-            sorted(self.grid_export),
-            sorted(self.battery_charge),
-            sorted(self.battery_discharge),
-            [self.home],
-        ]
+    def meters(self) -> dict[str, list[str]]:
+        """Alle Zähler nach Art."""
+        return {
+            "solar": sorted(self.solar),
+            "grid_import": sorted(self.grid_import),
+            "grid_export": sorted(self.grid_export),
+            "battery_charge": sorted(self.battery_charge),
+            "battery_discharge": sorted(self.battery_discharge),
+            "home": [self.home] if self.home else [],
+        }
 
 
 def _electricity_sources(prefs: dict[str, Any]) -> list[tuple[str | None, dict[str, Any]]]:

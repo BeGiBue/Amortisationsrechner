@@ -144,6 +144,8 @@ class PVAmortisationOptionsFlow(OptionsFlow):
         if user_input is not None:
             if user_input["end"] < user_input["start"]:
                 errors["end"] = "end_before_start"
+            elif user_input["kind"] == "import" and user_input["price"] <= 0:
+                errors["price"] = "price_zero"
             else:
                 return self._save([*self._corrections, user_input])
         return self.async_show_form(

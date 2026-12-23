@@ -32,6 +32,8 @@ class HourData:
     # Vom Nutzer für einen Zeitraum eingetragene Preise, Vorrang vor allem anderen
     corrected_import_price: float | None = None
     corrected_export_price: float | None = None
+    # Zählerart -> Zahl der Statistik-Zeilen dieser Stunde
+    rows: dict[str, int] = field(default_factory=dict)
 
     def self_consumption_checked(self) -> tuple[float, str]:
         """Selbst genutzter Strom (kWh) und wie er ermittelt wurde.
@@ -59,7 +61,6 @@ class PriceSettings:
 
     fixed_import: float
     fixed_export: float
-    own_prices_from: float  # UTC-Timestamp, ab dem eigene Preise gelten
     feed_in_from: float | None = None  # vorher keine Einspeisevergütung
 
 
@@ -77,14 +78,13 @@ def hour_prices(h: HourData, cfg: PriceSettings, st: PriceState) -> tuple[float,
     """Bezugs- und Einspeisepreis (€/kWh) für eine Stunde.
 
     Preise kommen nie aus dem Energie-Dashboard. Ein für den Zeitraum
-    eingetragener Preis gilt immer. Sonst gilt vor `own_prices_from` der
-    Festpreis, danach die Preis-Entität und ohne bekannten Wert der Festpreis.
+    eingetragener Preis gilt immer, sonst der Preis der Entität und ohne
+    Entität oder bekannten Wert der Festpreis.
     """
-    own = h.start >= cfg.own_prices_from
     if h.corrected_import_price is not None:
         ip = h.corrected_import_price
         st.count("import_corrected")
-    elif own and h.sensor_import_price is not None:
+    elif h.sensor_import_price is not None:
         ip = h.sensor_import_price
         st.count("import_sensor")
     else:
@@ -93,7 +93,7 @@ def hour_prices(h: HourData, cfg: PriceSettings, st: PriceState) -> tuple[float,
     if h.corrected_export_price is not None:
         ep = h.corrected_export_price
         st.count("export_corrected")
-    elif own and h.sensor_export_price is not None:
+    elif h.sensor_export_price is not None:
         ep = h.sensor_export_price
         st.count("export_sensor")
     else:
@@ -266,17 +266,22 @@ def is_valid_state(stored: Any) -> bool:
         return False
     if not is_timestamp(stored.get("installed_at")):
         return False
-    for key in ("processed_until", "history_start", "house_first"):
-        if stored.get(key) is not None and not is_timestamp(stored[key]):
-            return False
-    for key in ("day_counts", "high_prices", "meters_seen", "firsts"):
-        if not isinstance(nested := stored.get(key, {}), dict) or not all(
-            isinstance(v, dict) or (key == "meters_seen" and _is_number(v))
-            for v in nested.values()
-        ):
+    for key, valid in (
+        ("day_counts", lambda v: isinstance(v, dict) and all(is_number(n) for n in v.values())),
+        ("high_prices", _is_high_price),
+        ("meters_seen", is_timestamp),
+        (
+            "firsts",
+            lambda v: isinstance(v, dict)
+            and isinstance(v.get("ids"), list)
+            and is_timestamp(v.get("first")),
+        ),
+    ):
+        nested = stored.get(key, {})
+        if not isinstance(nested, dict) or not all(valid(v) for v in nested.values()):
             return False
     counts = stored.get("source_counts")
-    if not isinstance(counts, dict) or not all(_is_number(v) for v in counts.values()):
+    if not isinstance(counts, dict) or not all(is_number(v) for v in counts.values()):
         return False
     daily = stored.get("daily")
     if not isinstance(daily, dict):
@@ -286,9 +291,17 @@ def is_valid_state(stored: Any) -> bool:
             date.fromisoformat(day)
         except (TypeError, ValueError):
             return False
-        if not _is_number(value):
+        if not is_number(value):
             return False
     return math.isfinite(sum(daily.values()))
+
+
+def _is_high_price(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and isinstance(value.get("entity"), str)
+        and all(is_number(value.get(k)) for k in ("price", "first", "last"))
+    )
 
 
 def clean_price_memory(stored: Any) -> tuple[dict[str, dict[str, float]], int]:
@@ -301,7 +314,7 @@ def clean_price_memory(stored: Any) -> tuple[dict[str, dict[str, float]], int]:
             dropped += 1
             continue
         for key, value in entries.items():
-            if _is_hour_key(key) and _is_number(value):
+            if is_hour_key(key) and is_number(value):
                 memory[key] = value
             else:
                 dropped += 1
@@ -326,27 +339,24 @@ def update_entity_steps(
     steps: list[list[Any]],
     entity: str | None,
     now_hour: float,
-    price_from: float | None,
-    price_from_changed: bool,
-) -> tuple[list[list[Any]], float]:
-    """Trägt ein, ab wann die gewählte Preis-Entität gilt.
+    start: float | None,
+    start_changed: bool,
+) -> list[list[Any]]:
+    """Trägt ein, ab wann die gewählte Preis-Entität gilt (None: Festpreis).
 
-    Normalerweise ab der laufenden Stunde, ältere Stunden behalten ihre Entität.
-    Hat der Nutzer "Eigene Preise gelten ab" ausgefüllt, bestimmt dieses Datum
-    den Beginn: bei der ersten Entität und wenn er es mit der Entität ändert.
-    Der zweite Wert sagt, ab wann sich dadurch etwas ändert.
+    Normalerweise ab der laufenden Stunde. `start` ist "Eigene Preise gelten ab"
+    und bestimmt den Beginn der gewählten Entität, wenn es die erste ist oder der
+    Nutzer das Datum geändert hat. Davor bleibt, was vorher galt.
     """
-    if not steps:
-        return [[0, entity]], now_hour
-    if entity and price_from is not None:
-        known = {step[1] for step in steps if step[1]}
-        if known <= {entity} and (price_from_changed or not known):
-            return [[0, entity]], 0
-        if price_from_changed and steps[-1][1] != entity:
-            return set_step(steps, price_from, entity), price_from
-    if steps[-1][1] == entity:
-        return steps, now_hour
-    return set_step(steps, now_hour, entity), now_hour
+    base = steps or [[0, None]]
+    first = not any(step[1] for step in base)
+    if entity and start is not None and (start_changed or first):
+        if base[-1][1] == entity:
+            base = base[:-1] or [[0, None]]
+        return set_step(base, start, entity)
+    if base[-1][1] == entity:
+        return base
+    return set_step(base, now_hour, entity)
 
 
 def corrected_price(corrections: list[dict[str, Any]], kind: str, day: str) -> float | None:
@@ -375,37 +385,35 @@ def silent_meters(
     return silent, not active
 
 
-def clean_steps(stored: Any, valid: Callable[[Any], bool]) -> list[list[Any]]:
-    """Gespeicherte Liste [[gilt ab, Wert], …], leer bei ungültigem Aufbau."""
-    if not isinstance(stored, list) or not stored:
-        return []
-    for step in stored:
-        if not (
-            isinstance(step, list) and len(step) == 2 and _is_number(step[0]) and valid(step[1])
-        ):
-            return []
-    times = [step[0] for step in stored]
-    return stored if times == sorted(times) else []
-
-
-def is_price(value: Any) -> bool:
-    return _is_number(value)
+def clean_steps(stored: Any, valid: Callable[[Any], bool]) -> tuple[list[list[Any]], int]:
+    """Gespeicherte Liste [[gilt ab, Wert], …] ohne ungültige Einträge, deren Zahl."""
+    if not isinstance(stored, list):
+        return [], 0 if stored is None else 1
+    steps = [
+        step
+        for step in stored
+        if isinstance(step, list) and len(step) == 2 and is_number(step[0]) and valid(step[1])
+    ]
+    steps.sort(key=lambda step: step[0])
+    if steps:
+        steps[0] = [0, steps[0][1]]  # auch die Zeit davor braucht einen Wert
+    return steps, len(stored) - len(steps)
 
 
 def is_entity(value: Any) -> bool:
     return value is None or isinstance(value, str)
 
 
-def _is_hour_key(key: Any) -> bool:
+def is_hour_key(key: Any) -> bool:
     """Schlüssel der Preisdatei: Sekunden seit 1970 ohne führende Nullen."""
     return isinstance(key, str) and key.isdecimal() and str(int(key)) == key
 
 
 def is_timestamp(value: Any) -> bool:
-    return _is_number(value) and 0 < value < 1e10
+    return is_number(value) and 0 < value < 1e10
 
 
-def _is_number(value: Any) -> bool:
+def is_number(value: Any) -> bool:
     return (
         isinstance(value, (int, float))
         and not isinstance(value, bool)

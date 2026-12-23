@@ -187,7 +187,7 @@ async def test_existing_state_recalculates_once_for_price_memory(
     hass.states.async_set("input_number.strompreis", "25", {"unit_of_measurement": "ct/kWh"})
     await async_wait_recording_done(hass)
     entry = await _entry(hass, price_import_entity="input_number.strompreis")
-    await entry.runtime_data._price_store.async_remove()
+    await entry.runtime_data._price_store._store.async_remove()
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     attrs = _value(hass, "savings_total").attributes

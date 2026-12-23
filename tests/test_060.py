@@ -115,33 +115,91 @@ async def test_first_entity(ha, hass: HomeAssistant, with_date) -> None:
 
 def test_entity_steps() -> None:
     update = calc.update_entity_steps
-    assert update([], "a", 100, None, False) == ([[0, "a"]], 100)
-    assert update([[0, None]], "a", 100, None, False) == ([[0, None], [100, "a"]], 100)
-    assert update([[0, None]], "a", 100, 50, False) == ([[0, "a"]], 0)
-    # Datum nachgetragen: gilt für die einzige Entität ab diesem Datum
-    assert update([[0, None], [100, "a"]], "a", 200, 50, True) == ([[0, "a"]], 0)
-    # Wechsel ohne neues Datum: ab jetzt
-    assert update([[0, "a"]], "b", 100, 50, False) == ([[0, "a"], [100, "b"]], 100)
-    # Wechsel zusammen mit neuem Datum: ab dem Datum
-    assert update([[0, "a"]], "b", 100, 50, True) == ([[0, "a"], [50, "b"]], 50)
-    assert update([[0, "a"]], None, 100, 50, False) == ([[0, "a"], [100, None]], 100)
+    assert update([], "a", 100, 40, True) == [[0, None], [40, "a"]]
+    assert update([], None, 100, 40, True) == [[0, None]]
+    a = [[0, None], [40, "a"]]
+    # Erste Entität: ab "Eigene Preise gelten ab", ohne Datum ab jetzt
+    assert update([[0, None]], "a", 100, 50, False) == [[0, None], [50, "a"]]
+    assert update([[0, None]], "a", 100, None, False) == [[0, None], [100, "a"]]
+    # Nur das Datum geändert
+    assert update(a, "a", 200, 60, True) == [[0, None], [60, "a"]]
+    # Wechsel: ab jetzt oder ab dem gleichzeitig geänderten Datum, davor bleibt a
+    assert update(a, "b", 100, 40, False) == [*a, [100, "b"]]
+    assert update(a, "b", 100, 90, True) == [*a, [90, "b"]]
+    assert update(a, "b", 100, 20, True) == [[0, None], [20, "b"]]
+    # Datum nachgereicht
+    assert update([*a, [100, "b"]], "b", 200, 90, True) == [*a, [90, "b"]]
+    assert update(a, None, 100, 40, False) == [*a, [100, None]]
     # Versehen in derselben Stunde rückgängig gemacht
-    assert update([[0, "a"], [100, "b"]], "a", 100, None, False) == ([[0, "a"]], 100)
+    assert update([*a, [100, "b"]], "a", 100, None, False) == a
 
 
-async def test_price_file_from_051(ha, hass: HomeAssistant) -> None:
-    """Gemerkte Preise aus 0.5.1 bleiben nach dem Update gültig."""
+async def _two_tariffs(hass, start):
+    for sensor, price in (("alt", 20.0), ("neu", 40.0), ("ein", 5.0)):
+        _import_mean(hass, f"sensor.{sensor}", "ct/kWh", price, start)
+    await async_wait_recording_done(hass)
+
+
+async def test_new_tariff_from_date_keeps_old_entity(ha, hass: HomeAssistant, freezer) -> None:
+    """Neue Entität und neues Datum zusammen: davor gilt die alte, die andere Preisart bleibt."""
+    freezer.move_to(dt_util.start_of_local_day() + timedelta(hours=12, minutes=30))
+    start = await _recent(hass, hours=48)
+    await _two_tariffs(hass, start)
+    entry = await _entry(hass, price_import_entity="sensor.alt", price_export_entity="sensor.ein",
+                         price_from=_since())
+    today = dt_util.now().date().isoformat()
+    await _set_options(hass, entry, price_import_entity="sensor.neu", price_from=today)
+    new = 11  # Stunden 0 bis 11 Uhr, die letzte liegt noch in der Zukunft der Statistik
+    counts = entry.runtime_data._state["day_counts"][today]["import_sensor"]
+    assert counts in (new, new + 1)
+    old = 47 - counts
+    expected = old * (0.6 * 0.20) + counts * (0.6 * 0.40) + 47 * 0.4 * 0.05
+    assert _total(hass) == pytest.approx(expected, abs=0.01)
+
+
+async def test_new_entity_without_value_uses_fixed_price(
+    ha, hass: HomeAssistant, freezer
+) -> None:
+    freezer.move_to(dt_util.start_of_local_day() + timedelta(hours=12, minutes=30))
+    start = await _recent(hass, hours=48)
+    await _two_tariffs(hass, start)
+    entry = await _entry(hass, price_import_entity="sensor.alt", price_from=_since())
+    today = dt_util.now().date().isoformat()
+    await _set_options(hass, entry, price_import_entity="input_number.leer", price_from=today)
+    counts = entry.runtime_data._state["day_counts"][today]
+    assert "import_sensor" not in counts
+    assert counts["import_fixed"] > 0
+
+
+async def _downgrade(hass, entry, daily=None, prices=None) -> None:
+    """Dateien so hinterlassen, wie 0.5.1 sie schreibt, und neu laden."""
+    coordinator = entry.runtime_data
+    state = coordinator._state
+    coordinator._closed = True
+    for store in (coordinator._price_store, coordinator._ledger_store):
+        store._closed = True
+    await coordinator._ledger_store._store.async_remove()
+    await coordinator._price_store._store.async_save(prices or {"import": {}, "export": {}})
+    await coordinator._store.async_save({
+        "installed_at": state["installed_at"], "signature": "0.5.1", "complete": True,
+        "processed_until": dt_util.utcnow().timestamp(), "source_counts": {},
+        "daily": daily or state["daily"], "last_import_price": None, "last_export_price": None,
+    })
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_update_from_051(ha, hass: HomeAssistant) -> None:
+    """Gemerkte Preise und Tage ohne Statistik bleiben nach dem Update."""
     start = await _base(hass, 48)
     entry = await _entry(hass, price_import_entity="input_number.weg", price_from=_since())
     memory = {str(int((start + timedelta(hours=i)).timestamp())): 0.2 for i in range(49)}
-    await entry.runtime_data._price_store.async_save({"import": memory, "export": {}})
-    old = {k: v for k, v in entry.runtime_data._state.items()
-           if k not in ("day_counts", "high_prices", "meters_seen", "firsts", "meters")}
-    await entry.runtime_data._store.async_save({**old, "signature": "0.5.1"})
-    entry.runtime_data._price_save_pending = entry.runtime_data._prices_dirty = False
-    assert await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done(wait_background_tasks=True)
-    assert _total(hass) == pytest.approx(48 * _hour(20), abs=0.01)
+    old_day = dt_util.as_local(start - timedelta(days=30)).date().isoformat()
+    await _downgrade(hass, entry, {**entry.runtime_data._state["daily"], old_day: 5.0},
+                     {"import": memory, "export": {}})
+    assert _total(hass) == pytest.approx(48 * _hour(20) + 5, abs=0.01)
+    await _set_options(hass, entry, price_import=50)
+    assert _total(hass) == pytest.approx(48 * _hour(20) + 5, abs=0.01)
 
 
 # --------------------------------------------------- Preis für einen Zeitraum
@@ -170,6 +228,10 @@ async def test_corrected_price_via_dialog(ha, hass: HomeAssistant) -> None:
     values = {"kind": "import", "start": last, "end": first, "price": 20}
     result = await hass.config_entries.options.async_configure(result["flow_id"], values)
     assert result["errors"] == {"end": "end_before_start"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**values, "start": first, "end": last, "price": 0}
+    )
+    assert result["errors"] == {"price": "price_zero"}
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {**values, "start": first, "end": last}
     )
@@ -254,14 +316,16 @@ async def test_late_statistics_are_caught_up(ha, hass: HomeAssistant, freezer) -
     counts = _value(hass, "savings_total").attributes["preisquellen_stunden"]
     _import(hass, "sensor.grid_out", "kWh", "energy", start, 79, 0.4)
     await async_wait_recording_done(hass)
-    # Ein Lauf mit neuer Stunde
-    coordinator._state["processed_until"] -= 3600
+    freezer.tick(3600)  # ein Lauf mit neuer Stunde
     await coordinator.async_refresh()
     await hass.async_block_till_done()
-    hours = counts["self_pv"] - 1  # Zeile 0 ist nur der Nullpunkt
-    assert _total(hass) == pytest.approx(hours * PER_HOUR, abs=0.01)
     assert _total(hass) != pytest.approx(before, abs=0.5)
-    assert _value(hass, "savings_total").attributes["preisquellen_stunden"] == counts
+    total = _total(hass)
+    now = _value(hass, "savings_total").attributes["preisquellen_stunden"]
+    assert now["self_pv"] - counts["self_pv"] in (0, 1)
+    await coordinator.async_recalculate()
+    await hass.async_block_till_done()
+    assert _total(hass) == pytest.approx(total)
 
 
 async def test_repeated_runs_equal_recalculation(ha, hass: HomeAssistant, freezer) -> None:
@@ -288,37 +352,119 @@ async def test_repeated_runs_equal_recalculation(ha, hass: HomeAssistant, freeze
     assert len(coordinator._state["day_counts"]) <= 5
 
 
-async def test_incomplete_statistics_do_not_remove_days(ha, hass: HomeAssistant) -> None:
+async def _next_hours(hass, entry, freezer, hours=1) -> None:
+    freezer.tick(hours * 3600)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+
+async def test_renamed_sensor_does_not_remove_days(ha, hass: HomeAssistant, freezer) -> None:
+    """Dashboard zeigt noch auf den alten Namen, dessen Statistik weg ist."""
+    freezer.move_to(dt_util.start_of_local_day() + timedelta(hours=12, minutes=30))
+    start = _now_hour() - timedelta(hours=80)
+    for sid, per_hour in (("pv", 1.0), ("neu", 1.0), ("grid_in", 0.5), ("grid_out", 0.4)):
+        _import(hass, f"sensor.{sid}", "kWh", "energy", start, 90, per_hour)
+    await async_wait_recording_done(hass)
+    await async_set_dashboard(hass, [{"type": "solar", "stat_energy_from": "sensor.pv"}, LEGACY])
+    entry = await _entry(hass)
+    before = _total(hass)
+    get_instance(hass).async_clear_statistics(["sensor.pv"])
+    await async_wait_recording_done(hass)
+    await _next_hours(hass, entry, freezer, 2)
+    missing = 2 * (-0.4 * 0.30 + 0.032)  # nur die neuen Stunden sind falsch
+    assert _total(hass) == pytest.approx(before + missing, abs=0.01)
+    # Dashboard berichtigt: auch die falschen Stunden werden nachgeholt
+    await async_set_dashboard(hass, [{"type": "solar", "stat_energy_from": "sensor.neu"}, LEGACY])
+    await _next_hours(hass, entry, freezer)
+    assert _total(hass) == pytest.approx(before + 3 * PER_HOUR, abs=0.01)
+
+
+async def test_lost_database_and_replaced_meters_keep_savings(
+    ha, hass: HomeAssistant, freezer
+) -> None:
+    """Datenbank neu, Zähler getauscht, danach Preis eingetragen: nichts geht verloren."""
+    freezer.move_to(dt_util.start_of_local_day() + timedelta(hours=12, minutes=30))
     await _recent(hass)
     entry = await _entry(hass)
-    coordinator = entry.runtime_data
     before = _total(hass)
-    coordinator._state["processed_until"] -= 3600
-    original = coordinator._async_fetch_hours
+    get_instance(hass).async_clear_statistics(["sensor.pv", "sensor.grid_in", "sensor.grid_out"])
+    await async_wait_recording_done(hass)
+    sources = [{"type": "solar", "stat_energy_from": "sensor.pv2"},
+               {**LEGACY,
+                "flow_from": [{**LEGACY["flow_from"][0], "stat_energy_from": "sensor.in2"}],
+                "flow_to": [{**LEGACY["flow_to"][0], "stat_energy_to": "sensor.out2"}]}]
+    start = _now_hour()
+    for sid, per_hour in (("pv2", 1.0), ("in2", 0.5), ("out2", 0.4)):
+        _import(hass, f"sensor.{sid}", "kWh", "energy", start, 30, per_hour)
+    await async_wait_recording_done(hass)
+    await async_set_dashboard(hass, sources)
+    await _next_hours(hass, entry, freezer, 5)
+    after = _total(hass)
+    assert after == pytest.approx(before + 4 * PER_HOUR, abs=0.25)
+    assert not [k for k in _hints(hass) if k.startswith("grid")]
+    await _set_options(hass, entry, price_corrections=[
+        {"kind": "import", "start": "2020-01-01", "end": "2020-01-02", "price": 10}
+    ])
+    assert _total(hass) == pytest.approx(after)
+    # "Neu berechnen" liest dagegen nur, was die heutigen Zähler haben
+    await entry.runtime_data.async_recalculate()
+    await hass.async_block_till_done()
+    assert _total(hass) < before
 
-    async def cut(*args):
-        hours = await original(*args)
-        return {ts: h for ts, h in hours.items() if ts < max(hours) - 5 * 3600}
 
-    with patch.object(coordinator, "_async_fetch_hours", cut):
-        await coordinator.async_refresh()
-        await hass.async_block_till_done()
-    assert _total(hass) == pytest.approx(before)
-
-
-async def test_replaced_meter_keeps_last_days(ha, hass: HomeAssistant) -> None:
-    """Neuer PV-Zähler im Dashboard ohne alte Werte: gerechnete Tage bleiben."""
-    start = await _recent(hass)
+async def test_recalculate_without_statistics_keeps_values(ha, hass: HomeAssistant) -> None:
+    await _recent(hass)
     entry = await _entry(hass)
     before = _total(hass)
-    _import(hass, "sensor.pv2", "kWh", "energy", start + timedelta(hours=78), 1, 1.0)
+    get_instance(hass).async_clear_statistics(["sensor.pv"])
     await async_wait_recording_done(hass)
-    await async_set_dashboard(hass, [{"type": "solar", "stat_energy_from": "sensor.pv2"}, LEGACY])
-    coordinator = entry.runtime_data
-    coordinator._state["processed_until"] -= 3600
-    await coordinator.async_refresh()
+    await entry.runtime_data.async_recalculate()
     await hass.async_block_till_done()
-    assert _total(hass) >= before
+    assert _total(hass) == pytest.approx(before)
+    assert _value(hass, "savings_total").attributes["berechnung_laeuft"] is False
+
+
+async def test_failed_valuation_is_repeated(ha, hass: HomeAssistant, freezer) -> None:
+    now = _now_hour() + timedelta(minutes=30)
+    freezer.move_to(now)
+    start = now.replace(minute=0) - timedelta(hours=48)
+    for sid, per_hour in (("pv", 1.0), ("grid_in", 0.5), ("grid_out", 0.4)):
+        _import(hass, f"sensor.{sid}", "kWh", "energy", start, 60, per_hour)
+    await async_wait_recording_done(hass)
+    await async_set_dashboard(hass, [{"type": "solar", "stat_energy_from": "sensor.pv"}, LEGACY])
+    entry = await _entry(hass)
+    before = _total(hass)
+    with patch.object(entry.runtime_data, "_async_add_prices", side_effect=RuntimeError):
+        await _next_hours(hass, entry, freezer, 2)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert _total(hass) == pytest.approx(before + 2 * PER_HOUR, abs=0.01)
+
+
+async def test_new_price_is_saved_at_once(
+    ha, hass: HomeAssistant, hass_storage, freezer
+) -> None:
+    """Ein neuer Preis ohne Langzeitstatistik übersteht auch einen Absturz."""
+    now = dt_util.utcnow()
+    await _recent(hass)
+    freezer.move_to(now - timedelta(hours=100))
+    hass.states.async_set(IN, "20", CT)
+    freezer.move_to(now)
+    await async_wait_recording_done(hass)
+    entry = await _entry(hass, price_import_entity=IN, price_from=_since())
+    key = f"{DOMAIN}.{entry.entry_id}.prices"
+    assert set(hass_storage[key]["data"]["import"].values()) == {0.2}
+
+
+async def test_damaged_energy_file_is_read_again(ha, hass: HomeAssistant) -> None:
+    await _base(hass, 48)
+    entry = await _entry(hass)
+    coordinator = entry.runtime_data
+    coordinator._ledger_store._closed = True
+    await coordinator._ledger_store._store.async_save({"hours": "kaputt"})
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _total(hass) == pytest.approx(48 * PER_HOUR, abs=0.01)
 
 
 async def test_silent_meter_hint(ha, hass: HomeAssistant) -> None:

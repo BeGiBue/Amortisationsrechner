@@ -16,9 +16,11 @@ HIGH_PRICE = "high_price"
 ALL_HINTS = (HOUSE, GRID, SILENT, HIGH_PRICE)
 
 
-def format_time(hass: HomeAssistant, ts: float) -> str:
-    """Datum und Uhrzeit in Ortszeit, passend zur Sprache von Home Assistant."""
-    fmt = "%d.%m.%Y %H:%M" if hass.config.language.startswith("de") else "%Y-%m-%d %H:%M"
+def format_time(hass: HomeAssistant, ts: float, with_time: bool = True) -> str:
+    """Zeitpunkt in Ortszeit, passend zur Sprache von Home Assistant."""
+    fmt = "%d.%m.%Y" if hass.config.language.startswith("de") else "%Y-%m-%d"
+    if with_time:
+        fmt += " %H:%M"
     return dt_util.as_local(dt_util.utc_from_timestamp(ts)).strftime(fmt)
 
 

@@ -21,9 +21,9 @@
           "start_savings": "Savings from before Home Assistant had data (e.g. from the inverter app).",
           "price_import": "In ct/kWh, greater than 0. Used before \"Own prices apply from\" and for hours for which the entity never had a value. A new amount applies from the hour you save it. Earlier hours keep their price.",
           "price_export": "In ct/kWh, 0 allowed (no feed-in tariff). Same rules as the electricity price.",
-          "price_import_entity": "Sensor, input_number or number. Takes priority over the fixed price from \"Own prices apply from\". A new value applies from the hour it changes. If you choose a different entity, it applies from now on and earlier hours keep their price. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh.",
+          "price_import_entity": "Sensor, input_number or number. Takes priority over the fixed price. A new value applies from the hour it changes. If you choose a different entity, it applies from now on. If it should apply earlier, change \"Own prices apply from\" at the same time. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh.",
           "price_export_entity": "Same as the electricity price entity.",
-          "price_from": "From this day the price entities apply, before it only the fixed prices. Empty = from installing the integration, or from selecting the entity if you add it later. Changing it recalculates everything.",
+          "price_from": "The selected price entity applies from this day. Before it, whatever was set previously still applies. Example for a new tariff: select the new entity and enter the first day of the new tariff. Empty = from installing the integration, or from selecting the entity if you add it later.",
           "feed_in_from": "Before this day, exported energy is valued at 0, whatever the entity or fixed price say (e.g. until grid registration). Empty = always paid."
         }
       }
@@ -65,16 +65,16 @@
           "start_savings": "Savings from before Home Assistant had data (e.g. from the inverter app).",
           "price_import": "In ct/kWh, greater than 0. Used before \"Own prices apply from\" and for hours for which the entity never had a value. A new amount applies from the hour you save it. Earlier hours keep their price.",
           "price_export": "In ct/kWh, 0 allowed (no feed-in tariff). Same rules as the electricity price.",
-          "price_import_entity": "Sensor, input_number or number. Takes priority over the fixed price from \"Own prices apply from\". A new value applies from the hour it changes. If you choose a different entity, it applies from now on and earlier hours keep their price. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh.",
+          "price_import_entity": "Sensor, input_number or number. Takes priority over the fixed price. A new value applies from the hour it changes. If you choose a different entity, it applies from now on. If it should apply earlier, change \"Own prices apply from\" at the same time. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh.",
           "price_export_entity": "Same as the electricity price entity.",
-          "price_from": "From this day the price entities apply, before it only the fixed prices. Empty = from installing the integration, or from selecting the entity if you add it later. Changing it recalculates everything.",
+          "price_from": "The selected price entity applies from this day. Before it, whatever was set previously still applies. Example for a new tariff: select the new entity and enter the first day of the new tariff. Empty = from installing the integration, or from selecting the entity if you add it later.",
           "feed_in_from": "Before this day, exported energy is valued at 0, whatever the entity or fixed price say (e.g. until grid registration). Empty = always paid."
         },
         "description": "All energy values come from the energy dashboard: solar, battery, grid import, export and, if configured, home consumption (Home Assistant 2026.11 or later). The home consumption meter should count total consumption in the house in kWh, without battery charging. At least one solar source is required. Prices do not come from the dashboard."
       },
       "add_correction": {
         "title": "Price for a period",
-        "description": "This price applies to the whole period and takes priority over the fixed price, the price entity and \"Feed-in tariff from\". If periods overlap, the latest entry applies. Everything is recalculated afterwards.",
+        "description": "This price applies on every day from \"From\" to \"To\", for the whole day. It takes priority over the fixed price, the price entity and \"Feed-in tariff from\". If periods overlap, the latest entry applies.",
         "data": {
           "kind": "Which price?",
           "start": "From",
@@ -96,7 +96,8 @@
       }
     },
     "error": {
-      "end_before_start": "The end is before the start."
+      "end_before_start": "The end is before the start.",
+      "price_zero": "The electricity price must be greater than 0."
     }
   },
   "entity": {
@@ -140,15 +141,15 @@
     },
     "grid_export_statistics": {
       "title": "PV Amortisation: grid export statistics start later",
-      "description": "The grid export meter ({name}) only has statistics since {since}, later than the PV system. If you exported energy before that, the savings for that time are wrong. In that case, enter a later \"Commissioning date\" and the earlier savings as the start value. If you exported nothing, the calculation is correct and you can hide this notice with \"Ignore\"."
+      "description": "The grid export meter ({name}) only has statistics since {since}, later than the PV system. If you exported nothing before that, the calculation is correct and you can hide this notice with \"Ignore\". If you did export energy, the savings for that time are wrong. In that case, enter the day after this date as \"Commissioning date\" and the earlier savings as \"Savings before statistics start\"."
     },
     "grid_import_statistics": {
       "title": "PV Amortisation: grid import statistics start later",
-      "description": "The grid import meter ({name}) only has statistics since {since}, later than the PV system. Savings before that may be too high, because all home consumption counts as self-consumption. Enter a later \"Commissioning date\" and the earlier savings as the start value. To leave it as it is, hide this notice with \"Ignore\"."
+      "description": "The grid import meter ({name}) only has statistics since {since}, later than the PV system. Savings before that may be too high, because all home consumption counts as self-consumption. Enter the day after this date as \"Commissioning date\" and the earlier savings as \"Savings before statistics start\". To leave it as it is, hide this notice with \"Ignore\"."
     },
     "meter_silent": {
       "title": "PV Amortisation: {name} provides no values",
-      "description": "The meter {name} ({entity}) from the energy dashboard has provided no values for at least 24 hours. Until it does, the savings may be wrong. Check that the device is reachable. If you replaced the meter, enter the new one in the energy dashboard. This notice disappears once values arrive again."
+      "description": "The meter {name} ({entity}) from the energy dashboard has provided no values for at least 24 hours. Until it does, the savings may be wrong. Check that the device is reachable. If you replaced or renamed the meter, enter the new one in the energy dashboard. This notice disappears once values arrive again."
     },
     "high_price_import": {
       "title": "PV Amortisation: electricity price is unusually high",

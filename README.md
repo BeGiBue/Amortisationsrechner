@@ -24,15 +24,20 @@ Du brauchst Home Assistant ab Version 2024.12. Im Energie-Dashboard ist mindeste
 | Inbetriebnahme | Statistik vor diesem Tag wird ignoriert (optional). |
 | Ersparnis vor Statistikbeginn | Ersparnis aus der Zeit, bevor HA Daten hatte, z. B. aus der Wechselrichter-App (optional). |
 | Strompreis / Einspeisevergütung (Festpreis) | In ct/kWh. Strompreis mindestens 0,01, Vergütung ab 0. Gilt vor „Eigene Preise gelten ab“ und danach, solange die Preis-Entität noch keinen Wert hatte. Ein neuer Betrag gilt ab der Stunde, in der du ihn speicherst. |
-| Strompreis-Entität / Vergütungs-Entität | Eigene Preise als `sensor`, `input_number` oder `number`, z. B. Tibber (optional). Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh. Ein neuer Wert gilt ab der Stunde seiner Änderung, eine andere Entität ab ihrer Auswahl. |
-| Eigene Preise gelten ab | Ab diesem Tag gelten die Preis-Entitäten, davor nur die Festpreise. Leer = ab Installation der Integration, bei einer später gewählten Entität ab ihrer Auswahl. |
+| Strompreis-Entität / Vergütungs-Entität | Eigene Preise als `sensor`, `input_number` oder `number`, z. B. Tibber (optional). Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh. Ein neuer Wert gilt ab der Stunde seiner Änderung, eine andere Entität ab ihrer Auswahl oder ab dem Datum, das du zugleich bei „Eigene Preise gelten ab“ einträgst. |
+| Eigene Preise gelten ab | Ab diesem Tag gilt die gewählte Preis-Entität. Davor gilt weiter, was vorher eingestellt war, sonst der Festpreis. Leer = ab Installation der Integration, bei einer später gewählten Entität ab ihrer Auswahl. |
 | Einspeisevergütung ab | Vor diesem Tag wird Einspeisung mit 0 bewertet, z. B. bis zur Anmeldung beim Netzbetreiber. Leer = immer Vergütung. |
 
-Alle Werte sind später unter *Konfigurieren* → *Einstellungen ändern* änderbar. Ein geändertes Datum rechnet alles neu. Neue Preise gelten ab der Änderung, ältere Stunden behalten ihren Preis, auch nach „Neu berechnen“.
+Alle Werte sind später unter *Konfigurieren* → *Einstellungen ändern* änderbar. Neue Preise gelten ab der Änderung, ältere Stunden behalten ihren Preis, auch nach „Neu berechnen“.
+
+### Tarif wechseln
+
+- Mit Festpreis oder `input_number`: Trage den neuen Preis am Tag des Wechsels ein. Hast du ihn verpasst, ändere den Preis jetzt und trage ihn zusätzlich für die Tage seit dem Wechsel als Zeitraum ein (nächster Abschnitt).
+- Mit einer neuen Preis-Entität: Wähle sie aus und trage bei „Eigene Preise gelten ab“ den ersten Tag des neuen Tarifs ein. Davor gelten die Preise der alten Entität. So berichtigst du auch eine versehentlich falsch gewählte Entität.
 
 ### Falschen Preis berichtigen
 
-Unter *Konfigurieren* → *Preis für einen Zeitraum eintragen* legst du für Strompreis oder Vergütung einen festen Preis von einem Tag bis zu einem anderen fest. Er hat Vorrang vor Festpreis, Preis-Entität und „Einspeisevergütung ab“. Überschneiden sich Zeiträume, gilt der zuletzt eingetragene. So kannst du auch einen Tarif aus der Zeit vor der Installation nachtragen. Eingetragene Preise lassen sich im selben Menü löschen.
+Unter *Konfigurieren* → *Preis für einen Zeitraum eintragen* legst du für Strompreis oder Vergütung einen festen Preis von einem Tag bis zu einem anderen fest. Er hat Vorrang vor Festpreis, Preis-Entität und „Einspeisevergütung ab“. Überschneiden sich Zeiträume, gilt der zuletzt eingetragene. So kannst du auch einen Tarif aus der Zeit vor der Installation nachtragen. Der Preis gilt immer für ganze Tage. Eingetragene Preise lassen sich im selben Menü löschen.
 
 Hast du dich nach dem Einrichten beim Festpreis vertippt, trage den richtigen auch für die Vergangenheit ein. Eine Änderung in den Einstellungen gilt nur ab jetzt.
 
@@ -53,19 +58,20 @@ Fehlt in der Statistik eine Stunde, schreibt Home Assistant deren Energie der n�
 ### Welcher Preis gilt
 
 1. Ein Preis, den du für den Zeitraum eingetragen hast.
-2. Vor „Eigene Preise gelten ab“ der Festpreis, der zu dieser Stunde eingestellt war.
-3. Danach der Preis der Entität: ihr Stundenmittel aus der Langzeitstatistik, sonst ihr Zustandsverlauf, sonst der gemerkte Preis.
-4. Kennt die Integration keinen Wert der Entität, der Festpreis.
+2. Der Preis der Entität, die zu dieser Stunde galt: ihr Stundenmittel aus der Langzeitstatistik, sonst ihr Zustandsverlauf, sonst der gemerkte Preis.
+3. Galt keine Entität oder kennt die Integration keinen Wert von ihr, der Festpreis, der zu dieser Stunde eingestellt war.
 
 Kosten aus dem Energie-Dashboard nutzt die Integration nicht.
 
 Bei einem Sensor mit Langzeitstatistik (z. B. Tibber) zählt das Mittel der Stunde. Bei einer Entität ohne Statistik (z. B. `input_number`) gilt der letzte Wert der Stunde: Änderst du sie um 14:37 Uhr, rechnet die Integration ab 14 Uhr mit dem neuen Preis.
 
-Home Assistant hebt den Zustandsverlauf normalerweise nur 10 Tage auf. Deshalb merkt sich die Integration alle Preise der Entitäten in `.storage/pv_amortisation.<id>.prices`. Pro Jahr und Preis-Entität sind das etwa 0,2 MB.
+Home Assistant hebt den Zustandsverlauf normalerweise nur 10 Tage auf. Deshalb merkt sich die Integration alle Preise der Entitäten.
 
 Liefert eine Entität mehr als 200 ct/kWh, rechnet die Integration damit und zeigt unter Einstellungen → Reparaturen einen Hinweis.
 
-**Prognose:** Restbetrag ÷ durchschnittliche Ersparnis pro Tag der letzten 365 Tage (bei jüngeren Anlagen: der bisherigen Laufzeit). Im ersten Jahr hängt das Datum stark von der Jahreszeit ab. Solange weniger als 365 Tage Daten vorliegen, steht das Attribut `vorlaeufig` auf `true`.
+### Prognose
+
+Restbetrag ÷ durchschnittliche Ersparnis pro Tag der letzten 365 Tage (bei jüngeren Anlagen: der bisherigen Laufzeit). Im ersten Jahr hängt das Datum stark von der Jahreszeit ab. Solange weniger als 365 Tage Daten vorliegen, steht das Attribut `vorlaeufig` auf `true`.
 
 Nicht berücksichtigt: Wartung, Versicherung, Degradation, Finanzierung.
 
@@ -78,7 +84,7 @@ Nicht berücksichtigt: Wartung, Versicherung, Degradation, Finanzierung.
 | Restbetrag | € bis zur Amortisation |
 | Voraussichtlich amortisiert am | Prognose, nach der Amortisation das tatsächliche Datum |
 | Ersparnis heute / diesen Monat / dieses Jahr | € |
-| Neu berechnen (Button) | Rechnet die gesamte Historie neu, mit den gemerkten Preisen |
+| Neu berechnen (Button) | Liest alle Stunden neu aus der Statistik, die Preise bleiben (siehe „Funktionsweise“) |
 
 Attribute von „Ersparnis gesamt“:
 
@@ -99,11 +105,33 @@ Attribute von „Ersparnis gesamt“:
 
 ## Funktionsweise
 
-Beim ersten Start wertet die Integration die gesamte Statistik im Hintergrund aus, Monat für Monat. Jeder fertige Monat wird sofort gespeichert, und nach einem Abbruch macht der nächste Lauf dort weiter. Bis alles fertig ist, sind die Sensoren „nicht verfügbar“. Danach sucht die Integration alle 30 Minuten nach neuen Stunden. Dabei rechnet sie die letzten 3 Tage noch einmal, damit verspätete Werte (z. B. von Cloud-Wechselrichtern) mitzählen. Der Zwischenstand liegt in `.storage/pv_amortisation.<id>`.
+Beim ersten Start liest die Integration die gesamte Statistik im Hintergrund. Bis alles fertig ist, sind die Sensoren „nicht verfügbar“. Danach sucht sie alle 30 Minuten nach neuen Stunden.
+
+Eigenverbrauch und Einspeisung speichert sie für jede Stunde selbst. Alte Stunden bleiben so erhalten, auch wenn du einen Zähler tauschst, einen Sensor umbenennst oder Home Assistant eine neue Datenbank anlegt. Neue Preise ändern nur die Preise.
+
+Die letzten 3 Tage liest sie bei jeder neuen Stunde noch einmal, damit verspätete Werte mitzählen. Kommen Werte noch später, drücke „Neu berechnen“.
+
+### Wann du „Neu berechnen“ brauchst
+
+- Du hast dem Energie-Dashboard einen Zähler mit älteren Werten hinzugefügt, zum Beispiel den Hausverbrauch oder ein Balkonkraftwerk, und er soll auch für die Vergangenheit zählen.
+- Werte sind mehr als 3 Tage verspätet angekommen oder du hast die Statistik in Home Assistant berichtigt.
+
+> [!IMPORTANT]
+> „Neu berechnen“ verwirft die gespeicherten Stunden und liest alles mit den Zählern, die jetzt im Dashboard stehen. Hast du einen Zähler getauscht oder eine neue Datenbank, fehlt danach die Ersparnis aus der Zeit davor. Drücke den Knopf dann nicht.
 
 „Ersparnis heute“ hinkt bis zu etwa 1,5 Stunden hinterher, weil Home Assistant die Statistik erst nach jeder vollen Stunde schreibt.
 
-Tauschst du einen Zähler im Energie-Dashboard, bleiben die berechneten Tage stehen und der neue Zähler gilt ab dann. „Neu berechnen“ rechnet dagegen alles nur mit den Zählern, die jetzt im Dashboard stehen. Fehlen dem neuen Zähler die alten Werte, geht die Ersparnis davor verloren. Trage sie in dem Fall als „Ersparnis vor Statistikbeginn“ ein.
+### Dateien
+
+Im Ordner `.storage` legt die Integration drei Dateien an. Beim Entfernen der Integration werden sie gelöscht.
+
+| Datei | Inhalt | Größe pro Jahr |
+|---|---|---|
+| `pv_amortisation.<id>` | Tageswerte | unter 0,1 MB |
+| `pv_amortisation.<id>.energy` | Eigenverbrauch und Einspeisung je Stunde | etwa 0,3 MB |
+| `pv_amortisation.<id>.prices` | gemerkte Preise | etwa 0,2 MB je Preis-Entität |
+
+Die beiden großen Dateien schreibt die Integration höchstens einmal am Tag, beim Beenden von Home Assistant und bei neuen Preisen.
 
 Die Integration liest die Konfiguration des Energie-Dashboards über interne Home-Assistant-Funktionen. Ein HA-Update kann das ändern.
 
@@ -112,12 +140,13 @@ Die Integration liest die Konfiguration des Energie-Dashboards über interne Hom
 Schau zuerst unter Einstellungen → Reparaturen. Dort meldet die Integration, wenn
 
 - ein Zähler seit 24 Stunden keine Werte liefert,
-- Einspeisung, Netzbezug oder Hausverbrauch später Statistik haben als die PV-Anlage (Netzbezug nur, wenn der Hausverbrauch im Dashboard steht),
+- Einspeisung oder Netzbezug mehr als einen Tag später Statistik haben als die PV-Anlage (Netzbezug nur, wenn der Hausverbrauch im Dashboard steht),
+- der Hausverbrauch später oder noch keine Statistik hat,
 - eine Preis-Entität mehr als 200 ct/kWh liefert.
 
 Zähler, deren Statistik ein Anbieter importiert (Kennung mit Doppelpunkt, z. B. `tibber:…`), prüft die Integration nicht auf fehlende Werte. Sie kommen oft Tage später.
 
-Findest du den Fehler nicht, öffne ein [Issue](https://github.com/BeGiBue/Amortisationsrechner/issues) mit Debug-Log: Einstellungen → Geräte & Dienste → PV Amortisation → Drei-Punkte-Menü → *Debug-Protokollierung aktivieren*, „Neu berechnen“ drücken, warten und die Protokollierung wieder deaktivieren. Home Assistant lädt die Datei dann herunter. Sie kann Namen deiner Geräte enthalten.
+Findest du den Fehler nicht, öffne ein [Issue](https://github.com/BeGiBue/Amortisationsrechner/issues) mit Debug-Log: Einstellungen → Geräte & Dienste → PV Amortisation → Drei-Punkte-Menü → *Debug-Protokollierung aktivieren*, eine Stunde warten und die Protokollierung wieder deaktivieren. Home Assistant lädt die Datei dann herunter. Sie kann Namen deiner Geräte enthalten.
 
 ## Entwicklung
 

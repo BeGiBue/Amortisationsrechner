@@ -2,18 +2,27 @@
 
 ## 0.6.0
 
-Nach dem Update rechnet die Integration einmal alles neu. Die Sensoren sind dabei einige Minuten „nicht verfügbar“.
+Nach dem Update liest die Integration einmal alle Stunden neu ein. Bis dahin zeigen die Sensoren die alten Werte.
+
+Zwei Dinge kann das Update nicht wissen:
+
+- Hast du schon einmal einen Zähler im Energie-Dashboard getauscht, können sich alte Werte ändern. Notiere vorher „Ersparnis gesamt“ und vergleiche danach.
+- Hast du schon einmal den Festpreis geändert, gilt der letzte bisher für die ganze Zeit. Trage frühere Preise als Zeitraum ein.
+
+Zurück zu 0.5.1 geht. Eingetragene Zeiträume und alte Festpreise rechnet 0.5.1 aber nicht mit.
 
 ### Preise
 
 - Ein neuer Festpreis oder eine andere Preis-Entität gilt ab der Änderung. Ältere Stunden behalten ihren Preis, auch nach „Neu berechnen“. Bisher galt ein neuer Festpreis rückwirkend.
+- Wählst du eine neue Preis-Entität und zugleich ein neues Datum bei „Eigene Preise gelten ab“, gilt sie ab diesem Tag. Davor gelten die Preise der alten Entität.
 - Unter Konfigurieren kannst du einen Preis für einen Zeitraum eintragen, zum Beispiel nach einem Tippfehler oder einer falschen Einheit. Er hat Vorrang vor allen anderen Preisen und lässt sich wieder löschen.
 - Liefert eine Preis-Entität mehr als 200 ct/kWh, erscheint ein Hinweis unter Einstellungen → Reparaturen. Gerechnet wird trotzdem damit.
 - Fehlt einer Preis-Entität zeitweise die Einheit, gilt auch im laufenden Betrieb die letzte bekannte.
 
 ### Zähler
 
-- Die letzten 3 Tage werden bei jedem Lauf neu gerechnet. Werte, die verspätet ankommen, gehen nicht mehr verloren.
+- Die Integration speichert Eigenverbrauch und Einspeisung je Stunde selbst (etwa 0,3 MB pro Jahr). Ein getauschter oder umbenannter Zähler oder eine neue Datenbank löscht die alte Ersparnis nicht mehr. Nur „Neu berechnen“ liest alles neu.
+- Werte, die bis zu 3 Tage verspätet ankommen, zählen jetzt mit. Bei späteren drücke „Neu berechnen“.
 - Neue Hinweise unter Reparaturen: Ein Zähler liefert seit 24 Stunden keine Werte, oder Einspeisung oder Netzbezug haben später Statistik als die PV-Anlage.
 
 ### Sensoren
@@ -24,7 +33,7 @@ Nach dem Update rechnet die Integration einmal alles neu. Die Sensoren sind dabe
 ### Sonstiges
 
 - „Konfigurieren“ öffnet zuerst ein Menü. Die bisherigen Felder stehen unter „Einstellungen ändern“.
-- Die Preisdatei wird im laufenden Betrieb höchstens einmal am Tag geschrieben. Das schont SD-Karten.
+- Die Preisdatei wird bei unveränderten Preisen höchstens einmal am Tag geschrieben. Das schont SD-Karten.
 - Entfernst du die Integration während einer Berechnung, bleiben keine Dateien mehr zurück.
 
 ## 0.5.1

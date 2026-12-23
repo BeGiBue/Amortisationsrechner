@@ -63,5 +63,5 @@ async def _async_reload(hass: HomeAssistant, entry: PVAmortisationConfigEntry) -
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Beim Entfernen der Integration Hinweise und Speicherdateien löschen."""
     delete_all_hints(hass, entry.entry_id)
-    for key in (f"{DOMAIN}.{entry.entry_id}", f"{DOMAIN}.{entry.entry_id}.prices"):
-        await Store(hass, STORAGE_VERSION, key).async_remove()
+    for suffix in ("", ".prices", ".energy"):
+        await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}{suffix}").async_remove()
