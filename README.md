@@ -23,17 +23,18 @@ Du brauchst Home Assistant ab Version 2024.12. Im Energie-Dashboard ist mindeste
 | Anschaffungskosten | Gesamtkosten inkl. Batterie. Bei Erweiterungen den Betrag erhöhen. |
 | Inbetriebnahme | Statistik vor diesem Tag wird ignoriert (optional). |
 | Ersparnis vor Statistikbeginn | Ersparnis aus der Zeit, bevor HA Daten hatte, z. B. aus der Wechselrichter-App (optional). |
-| Strompreis / Einspeisevergütung (Festpreis) | In ct/kWh. Strompreis mindestens 0,01, Vergütung ab 0. Gilt vor „Eigene Preise gelten ab“ und danach, solange die Preis-Entität noch keinen Wert hatte. Ein neuer Betrag gilt ab der Stunde, in der du ihn speicherst. |
+| Strompreis / Einspeisevergütung (Festpreis) | In ct/kWh. Strompreis mindestens 0,01, Vergütung ab 0. Gilt für Stunden, für die keine Preis-Entität gewählt war oder sie noch keinen Wert hatte. Ein neuer Betrag gilt ab der Stunde, in der du ihn speicherst. |
 | Strompreis-Entität / Vergütungs-Entität | Eigene Preise als `sensor`, `input_number` oder `number`, z. B. Tibber (optional). Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh. Ein neuer Wert gilt ab der Stunde seiner Änderung, eine andere Entität ab ihrer Auswahl oder ab dem Datum, das du zugleich bei „Eigene Preise gelten ab“ einträgst. |
-| Eigene Preise gelten ab | Ab diesem Tag gilt die gewählte Preis-Entität. Davor gilt weiter, was vorher eingestellt war, sonst der Festpreis. Leer = ab Installation der Integration, bei einer später gewählten Entität ab ihrer Auswahl. |
+| Eigene Preise gelten ab | Ab diesem Tag gilt die gewählte Preis-Entität. Davor gilt eine früher gewählte Entität, sonst der Festpreis. Leer = ab Installation der Integration, bei einer später gewählten Entität ab ihrer Auswahl. |
 | Einspeisevergütung ab | Vor diesem Tag wird Einspeisung mit 0 bewertet, z. B. bis zur Anmeldung beim Netzbetreiber. Leer = immer Vergütung. |
 
 Alle Werte sind später unter *Konfigurieren* → *Einstellungen ändern* änderbar. Neue Preise gelten ab der Änderung, ältere Stunden behalten ihren Preis, auch nach „Neu berechnen“.
 
 ### Tarif wechseln
 
-- Mit Festpreis oder `input_number`: Trage den neuen Preis am Tag des Wechsels ein. Hast du ihn verpasst, ändere den Preis jetzt und trage ihn zusätzlich für die Tage seit dem Wechsel als Zeitraum ein (nächster Abschnitt).
-- Mit einer neuen Preis-Entität: Wähle sie aus und trage bei „Eigene Preise gelten ab“ den ersten Tag des neuen Tarifs ein. Davor gelten die Preise der alten Entität. So berichtigst du auch eine versehentlich falsch gewählte Entität.
+- Mit Festpreis oder `input_number`: Trage den neuen Preis am Tag des Wechsels ein und lass „Eigene Preise gelten ab“ stehen. Hast du ihn verpasst, ändere den Preis jetzt und trage ihn zusätzlich für die Tage seit dem Wechsel als Zeitraum ein (nächster Abschnitt).
+- Mit einer neuen Preis-Entität: Wähle sie aus und trage bei „Eigene Preise gelten ab“ den ersten Tag des neuen Tarifs ein. Davor gelten die Preise der alten Entität.
+- Falsche Entität gewählt: Wähle die richtige und speichere. Damit sie auch für die Zeit davor gilt, ändere danach „Eigene Preise gelten ab“ um einen Tag, speichere und stelle das richtige Datum wieder ein. Stand dort noch kein Datum, reicht es, das richtige einzutragen.
 
 ### Falschen Preis berichtigen
 
@@ -107,7 +108,7 @@ Attribute von „Ersparnis gesamt“:
 
 Beim ersten Start liest die Integration die gesamte Statistik im Hintergrund. Bis alles fertig ist, sind die Sensoren „nicht verfügbar“. Danach sucht sie alle 30 Minuten nach neuen Stunden.
 
-Eigenverbrauch und Einspeisung speichert sie für jede Stunde selbst. Alte Stunden bleiben so erhalten, auch wenn du einen Zähler tauschst, einen Sensor umbenennst oder Home Assistant eine neue Datenbank anlegt. Neue Preise ändern nur die Preise.
+Eigenverbrauch und Einspeisung speichert sie für jede Stunde selbst. Alte Stunden bleiben so erhalten, auch wenn du einen Zähler tauschst, einen Sensor umbenennst oder Home Assistant eine neue Datenbank anlegt. Änderst du Preise, bleiben die gespeicherten Energiemengen gleich.
 
 Die letzten 3 Tage liest sie bei jeder neuen Stunde noch einmal, damit verspätete Werte mitzählen. Kommen Werte noch später, drücke „Neu berechnen“.
 

@@ -19,11 +19,11 @@
           "investment": "Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen.",
           "commissioning_date": "Statistik vor diesem Tag wird ignoriert.",
           "start_savings": "Ersparnis aus der Zeit, bevor Home Assistant Daten hatte (z. B. aus der Wechselrichter-App).",
-          "price_import": "In ct/kWh, größer als 0. Gilt vor „Eigene Preise gelten ab“ und für Stunden, für die die Entität noch nie einen Wert hatte. Ein neuer Betrag gilt ab der Stunde, in der du ihn speicherst. Ältere Stunden behalten ihren Preis.",
+          "price_import": "In ct/kWh, größer als 0. Gilt für Stunden, für die keine Preis-Entität gewählt war oder die Entität noch nie einen Wert hatte. Ein neuer Betrag gilt ab der Stunde, in der du ihn speicherst. Ältere Stunden behalten ihren Preis.",
           "price_export": "In ct/kWh, 0 erlaubt (keine Vergütung). Regeln wie beim Strompreis.",
           "price_import_entity": "Sensor, input_number oder number. Hat Vorrang vor dem Festpreis. Ein neuer Wert gilt ab der Stunde seiner Änderung. Wählst du eine andere Entität, gilt sie ab jetzt. Soll sie früher gelten, ändere zugleich „Eigene Preise gelten ab“. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
           "price_export_entity": "Wie bei der Strompreis-Entität.",
-          "price_from": "Ab diesem Tag gilt die gewählte Preis-Entität. Davor gilt weiter, was vorher eingestellt war. Beispiel Tarifwechsel: neue Entität wählen und den ersten Tag des neuen Tarifs eintragen. Leer = ab Installation der Integration, bei einer später gewählten Entität ab ihrer Auswahl.",
+          "price_from": "Ab diesem Tag gilt die gewählte Preis-Entität. Ändere das Datum nur, wenn du auch eine andere Entität wählst: Davor gilt dann weiter die alte. Hat sich nur der Preis derselben Entität geändert, lass das Datum stehen, sonst gilt davor der Festpreis. Leer = ab Installation der Integration, bei einer später gewählten Entität ab ihrer Auswahl.",
           "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung."
         }
       }
@@ -39,7 +39,7 @@
     "step": {
       "init": {
         "title": "PV Amortisation",
-        "description": "Ist ein alter Preis falsch, trage den richtigen für den Zeitraum ein.",
+        "description": "Ist ein alter Preis falsch, trage den richtigen für den Zeitraum ein. Der Knopf „Neu berechnen“ hilft dabei nicht. Er liest alle Zählerwerte neu ein, und nach einem Zählertausch oder mit neuer Datenbank geht dabei alte Ersparnis verloren.",
         "menu_options": {
           "settings": "Einstellungen ändern",
           "add_correction": "Preis für einen Zeitraum eintragen",
@@ -63,11 +63,11 @@
           "investment": "Gesamtkosten inkl. Batterie. Bei Erweiterungen einfach erhöhen.",
           "commissioning_date": "Statistik vor diesem Tag wird ignoriert.",
           "start_savings": "Ersparnis aus der Zeit, bevor Home Assistant Daten hatte (z. B. aus der Wechselrichter-App).",
-          "price_import": "In ct/kWh, größer als 0. Gilt vor „Eigene Preise gelten ab“ und für Stunden, für die die Entität noch nie einen Wert hatte. Ein neuer Betrag gilt ab der Stunde, in der du ihn speicherst. Ältere Stunden behalten ihren Preis.",
+          "price_import": "In ct/kWh, größer als 0. Gilt für Stunden, für die keine Preis-Entität gewählt war oder die Entität noch nie einen Wert hatte. Ein neuer Betrag gilt ab der Stunde, in der du ihn speicherst. Ältere Stunden behalten ihren Preis.",
           "price_export": "In ct/kWh, 0 erlaubt (keine Vergütung). Regeln wie beim Strompreis.",
           "price_import_entity": "Sensor, input_number oder number. Hat Vorrang vor dem Festpreis. Ein neuer Wert gilt ab der Stunde seiner Änderung. Wählst du eine andere Entität, gilt sie ab jetzt. Soll sie früher gelten, ändere zugleich „Eigene Preise gelten ab“. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
           "price_export_entity": "Wie bei der Strompreis-Entität.",
-          "price_from": "Ab diesem Tag gilt die gewählte Preis-Entität. Davor gilt weiter, was vorher eingestellt war. Beispiel Tarifwechsel: neue Entität wählen und den ersten Tag des neuen Tarifs eintragen. Leer = ab Installation der Integration, bei einer später gewählten Entität ab ihrer Auswahl.",
+          "price_from": "Ab diesem Tag gilt die gewählte Preis-Entität. Ändere das Datum nur, wenn du auch eine andere Entität wählst: Davor gilt dann weiter die alte. Hat sich nur der Preis derselben Entität geändert, lass das Datum stehen, sonst gilt davor der Festpreis. Leer = ab Installation der Integration, bei einer später gewählten Entität ab ihrer Auswahl.",
           "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung."
         },
         "description": "Alle Energiewerte kommen aus dem Energie-Dashboard: PV-Anlagen, Batterie, Netzbezug, Einspeisung und, falls eingetragen, Hausverbrauch (ab Home Assistant 2026.11). Der Hausverbrauch-Zähler soll den gesamten Verbrauch im Haus in kWh zählen, ohne das Laden der Batterie. Im Dashboard muss mindestens eine PV-Anlage stehen. Preise kommen nicht aus dem Dashboard."

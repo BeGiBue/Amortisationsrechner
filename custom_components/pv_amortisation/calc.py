@@ -266,6 +266,10 @@ def is_valid_state(stored: Any) -> bool:
         return False
     if not is_timestamp(stored.get("installed_at")):
         return False
+    if stored.get("valued_until") is not None and not is_timestamp(stored["valued_until"]):
+        return False
+    if stored.get("value_from") is not None and not _is_day(stored["value_from"]):
+        return False
     for key, valid in (
         ("day_counts", lambda v: isinstance(v, dict) and all(is_number(n) for n in v.values())),
         ("high_prices", _is_high_price),
@@ -287,13 +291,17 @@ def is_valid_state(stored: Any) -> bool:
     if not isinstance(daily, dict):
         return False
     for day, value in daily.items():
-        try:
-            date.fromisoformat(day)
-        except (TypeError, ValueError):
-            return False
-        if not is_number(value):
+        if not _is_day(day) or not is_number(value):
             return False
     return math.isfinite(sum(daily.values()))
+
+
+def _is_day(value: Any) -> bool:
+    try:
+        date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def _is_high_price(value: Any) -> bool:
@@ -304,21 +312,19 @@ def _is_high_price(value: Any) -> bool:
     )
 
 
+def clean_hours(entries: Any) -> tuple[dict[str, float], int]:
+    """Preise je Stunde ohne ungültige Einträge und die Zahl der verworfenen."""
+    if not isinstance(entries, dict):
+        return {}, 1
+    valid = {k: v for k, v in entries.items() if is_hour_key(k) and is_number(v)}
+    return valid, len(entries) - len(valid)
+
+
 def clean_price_memory(stored: Any) -> tuple[dict[str, dict[str, float]], int]:
-    """Gemerkte Preise ohne ungültige Einträge und die Zahl der verworfenen."""
-    result: dict[str, dict[str, float]] = {"import": {}, "export": {}}
-    dropped = 0
-    for kind, memory in result.items():
-        entries = stored.get(kind) if isinstance(stored, dict) else None
-        if not isinstance(entries, dict):
-            dropped += 1
-            continue
-        for key, value in entries.items():
-            if is_hour_key(key) and is_number(value):
-                memory[key] = value
-            else:
-                dropped += 1
-    return result, dropped
+    """Gemerkte Preise je Preisart, siehe clean_hours."""
+    source = stored if isinstance(stored, dict) else {}
+    cleaned = {kind: clean_hours(source.get(kind)) for kind in ("import", "export")}
+    return {k: v[0] for k, v in cleaned.items()}, sum(v[1] for v in cleaned.values())
 
 
 def step_value(steps: list[list[Any]], ts: float) -> Any:

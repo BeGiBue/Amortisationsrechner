@@ -40,6 +40,6 @@ class LazyStore:
             self._store.async_delay_save(self._data, LAZY_SAVE_DELAY)
 
     async def async_close(self) -> None:
-        if self._pending:
-            await self.async_save()
         self._closed = True
+        if self._pending:
+            await self._store.async_save(self._data())

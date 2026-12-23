@@ -27,6 +27,7 @@ from .calc import (
     PriceSettings,
     PriceState,
     Summary,
+    clean_hours,
     clean_price_memory,
     clean_steps,
     convert_price,
@@ -218,7 +219,8 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         self._closed = False
         self._lock = asyncio.Lock()
         self._state: dict[str, Any] | None = None
-        self._prices: dict[str, dict[str, float]] = {"import": {}, "export": {}}
+        # Preis-Entität -> Stundenbeginn -> Preis
+        self._prices: dict[str, dict[str, float]] = {}
 
     # ------------------------------------------------------------------ Konfig
 
@@ -279,7 +281,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
     # --------------------------------------------------------------- Preise
 
     def _load_prices(self, stored: Any) -> None:
-        self._prices, dropped = clean_price_memory(stored)
+        memory, dropped = clean_price_memory(stored)
         if not isinstance(stored, dict):
             stored = {}
         for target, key, valid in (
@@ -292,6 +294,17 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                     source.get(kind) if isinstance(source, dict) else None, valid
                 )
                 dropped += invalid
+        # "import"/"export" gehören zur zuletzt gewählten Entität, wie in 0.5
+        other = stored.get("other")
+        self._prices = {
+            entity: clean_hours(hours)[0]
+            for entity, hours in (other.items() if isinstance(other, dict) else ())
+        }
+        for kind, (_, entity_key) in PRICE_KINDS.items():
+            steps = self._entity_steps[kind]
+            entity = steps[-1][1] if steps else self.conf.get(entity_key)
+            if entity:
+                self._prices.setdefault(entity, {}).update(memory[kind])
         if dropped:
             LOGGER.warning(
                 "Preisdatei enthielt %s ungültige Einträge, sie werden ignoriert", dropped
@@ -302,8 +315,10 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
 
     def _price_data(self) -> dict[str, Any]:
         self._prices_dirty = self._prices_urgent = False
+        current = {k: steps[-1][1] if steps else None for k, steps in self._entity_steps.items()}
         return {
-            **self._prices,
+            **{kind: self._prices.get(entity, {}) for kind, entity in current.items()},
+            "other": {e: h for e, h in self._prices.items() if h and e not in current.values()},
             "fixed": self._fixed_steps,
             "entities": self._entity_steps,
             "units": self._units,
@@ -341,10 +356,10 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
 
             old = self._entity_steps[kind]
             start = _local_midnight_ts(price_from)
-            if start is None and (not old or kind not in replaced):
+            if start is None and not old:
                 # Leer: ab Installation, bei einer später gewählten Entität ab jetzt
                 assert self._state is not None
-                start = self._state["installed_at"] if not old or from_changed else None
+                start = self._state["installed_at"]
             new = update_entity_steps(
                 old,
                 entities[kind],
@@ -353,21 +368,9 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                 from_changed and (not replaced or kind in replaced),
             )
             if new != old:
-                self._forget_prices_of_other_entities(kind, old, new)
                 self._entity_steps[kind], changed = new, True
         self._known_price_from = price_from
         return changed
-
-    def _forget_prices_of_other_entities(
-        self, kind: str, old: list[list[Any]], new: list[list[Any]]
-    ) -> None:
-        """Gemerkte Preise löschen, wenn ihre Stunde jetzt einer anderen Entität gehört."""
-
-        def keep(ts: int) -> bool:
-            before, after = step_value(old, ts), step_value(new, ts)
-            return before is None or after is None or before == after
-
-        self._prices[kind] = {k: v for k, v in self._prices[kind].items() if keep(int(k))}
 
     @property
     def own_prices_from(self) -> float | None:
@@ -382,7 +385,12 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             "berechnet_bis": _local_time(until).isoformat() if until else None,
             "eigene_preise_ab": _local_time(own).isoformat() if own else None,
             "preisquellen_stunden": self._source_counts(),
-            "gemerkte_preise_stunden": {k: len(v) for k, v in self._prices.items()},
+            "gemerkte_preise_stunden": {
+                kind: sum(
+                    len(self._prices.get(e, {})) for e in {step[1] for step in steps if step[1]}
+                )
+                for kind, steps in self._entity_steps.items()
+            },
             "berechnung_laeuft": not self.ready or self._draft is not None,
         }
 
@@ -433,6 +441,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             except UpdateFailed:
                 raise
             except Exception as err:  # noqa: BLE001
+                await self._async_save_state()  # merkt sich, was noch zu bewerten ist
                 raise UpdateFailed(f"Berechnung fehlgeschlagen: {err}") from err
             await self._async_save_state()
             return self._summary()
@@ -470,17 +479,22 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         first_day = await self._async_read_energy(stats, end)
         if self._closed or not self._ledger.complete:
             return
-        everything = self._state["signature"] != self._signature()
-        valued = self._state.get("valued_until")
-        if not everything and valued != self._ledger.until:
-            # Auch Stunden, deren Bewertung zuvor gescheitert ist
-            if valued is None:
-                everything = True
-            else:
-                again = self._reread_day(min(valued, self._ledger.until))
-                first_day = min(first_day or again, again)
-        if everything or first_day is not None:
-            await self._async_value_hours(None if everything else first_day)
+        # Noch zu bewerten: neue Tage und was nach einem Fehler offen blieb
+        until, valued = self._ledger.until, self._state.get("valued_until")
+        days = [first_day] if first_day else []
+        if open_from := self._state.get("value_from"):
+            days.append(date.fromisoformat(open_from))
+        if valued is not None and valued != until:
+            days.append(self._reread_day(min(valued, until)))
+        everything = (
+            valued is None
+            or self._state["signature"] != self._signature()
+            # Die Zählung der Preisquellen gibt es nur für die letzten Tage einzeln
+            or (days and min(days) < self._reread_day(valued))
+        )
+        if everything or days:
+            self._state["value_from"] = min(days).isoformat() if days else None
+            await self._async_value_hours(None if everything else min(days))
         if self._closed:
             return
         self._state["complete"] = True
@@ -540,6 +554,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         if rebuilt:
             assert self._state is not None
             self._state["signature"] = ""  # alles neu bewerten
+            await self._async_save_state()
             await self._ledger_store.async_save()
         elif changed:
             self._ledger_store.save_later()
@@ -590,9 +605,16 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             await asyncio.sleep(0)  # andere Aufgaben zwischendurch dranlassen
         if first_day is None and self._ledger.hours:
             first_known = _day(min(self._ledger.hours))
-            for day, value in self._ledger.legacy_daily.items():
-                if day < first_known and (not commissioning or day >= _day(commissioning)):
-                    daily[day] = value
+            legacy = {
+                day: value
+                for day, value in self._ledger.legacy_daily.items()
+                if day <= first_known and (not commissioning or day >= _day(commissioning))
+            }
+            # Beginnt die Statistik später als früher, ist ihr erster Tag unvollständig
+            if any(day < first_known for day in legacy):
+                daily.update(
+                    {d: v for d, v in legacy.items() if d < first_known or v > daily.get(d, 0.0)}
+                )
         assert self._ledger.until is not None
         keep_from = self._reread_day(self._ledger.until).isoformat()
         for day in [d for d in day_counts if d < keep_from]:
@@ -605,6 +627,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             high_prices=high_prices,
             signature=signature,
             valued_until=self._ledger.until,
+            value_from=None,
         )
         if self._prices_urgent or (first_day is None and self._prices_dirty):
             await self._price_store.async_save()
@@ -818,8 +841,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
     ) -> None:
         """Trägt Festpreise, eingetragene Preise und Preise der Entitäten ein."""
         corrections = self.conf.get(CONF_PRICE_CORRECTIONS) or []
-        # Abschnitte: (Preisart, Beginn, Entität) -> Stunden
-        sections: dict[tuple[str, float, str], list[HourData]] = {}
+        sections: dict[tuple[str, str], list[HourData]] = {}  # (Preisart, Entität)
         for kind in PRICE_KINDS:
             steps = self._entity_steps[kind]
             for h in hours:
@@ -827,11 +849,9 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                 if corrections:
                     price = corrected_price(corrections, kind, _day(h.start))
                     setattr(h, f"corrected_{kind}_price", price)
-                i = bisect_right([step[0] for step in steps], h.start)
-                begin, entity = steps[i - 1]
-                if entity:
-                    sections.setdefault((kind, begin, entity), []).append(h)
-        entities = {entity for _, _, entity in sections}
+                if entity := step_value(steps, h.start):
+                    sections.setdefault((kind, entity), []).append(h)
+        entities = {entity for _, entity in sections}
         means: dict[str, list[dict[str, Any]]] = {}
         if entities:
             means = await get_instance(self.hass).async_add_executor_job(
@@ -841,11 +861,10 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                 dt_util.utc_from_timestamp(hours[-1].start + HOUR),
                 entities, "hour", None, {"mean"},
             )
-        for (kind, begin, entity), section in sections.items():
+        for (kind, entity), section in sections.items():
             await self._async_entity_prices(
                 kind,
                 entity,
-                begin,
                 section,
                 _series(means.get(entity, []), "mean"),
                 statistic_units.get(entity),
@@ -856,7 +875,6 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         self,
         kind: str,
         entity: str,
-        begin: float,
         hours: list[HourData],
         means: dict[float, float],
         statistic_unit: str | None,
@@ -867,9 +885,9 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         Änderung, auch wenn der Recorder den Verlauf gelöscht hat. Reihenfolge
         siehe resolve_entity_price. Auch Preise aus der Langzeitstatistik werden
         gemerkt: Sie gelten weiter, wenn die Entität gewechselt und gelöscht wird.
-        Fortgeschrieben werden nur Preise ab `begin`, dem Beginn dieser Entität.
+        Das Gedächtnis gehört zur Entität, damit ein Wechsel nichts löscht.
         """
-        memory = self._prices[kind]
+        memory = self._prices.setdefault(entity, {})
         missing = [h.start for h in hours if h.start not in means]
         steps: tuple[list[float], list[float]] = ([], [])
         if missing:
@@ -885,7 +903,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             if isinstance(unit, str) and unit and self._units.get(entity) != unit:
                 self._units[entity] = unit
                 self._prices_dirty = True
-        memory_keys = sorted(ts for k in memory if (ts := int(k)) >= begin)
+        memory_keys = sorted(int(k) for k in memory)
         for h in hours:
             ts = h.start
             # Wert am Ende der Stunde: eine Änderung gilt ab ihrer Stunde.

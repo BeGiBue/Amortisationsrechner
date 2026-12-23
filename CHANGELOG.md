@@ -6,7 +6,7 @@ Nach dem Update liest die Integration einmal alle Stunden neu ein. Bis dahin zei
 
 Zwei Dinge kann das Update nicht wissen:
 
-- Hast du schon einmal einen Zähler im Energie-Dashboard getauscht, können sich alte Werte ändern. Notiere vorher „Ersparnis gesamt“ und vergleiche danach.
+- Hast du schon einmal einen Zähler im Energie-Dashboard getauscht, können sich alte Werte ändern. Notiere vorher „Ersparnis gesamt“ und vergleiche danach. Fehlt etwas, zähle die Differenz bei „Ersparnis vor Statistikbeginn“ dazu.
 - Hast du schon einmal den Festpreis geändert, gilt der letzte bisher für die ganze Zeit. Trage frühere Preise als Zeitraum ein.
 
 Zurück zu 0.5.1 geht. Eingetragene Zeiträume und alte Festpreise rechnet 0.5.1 aber nicht mit.
@@ -22,7 +22,7 @@ Zurück zu 0.5.1 geht. Eingetragene Zeiträume und alte Festpreise rechnet 0.5.1
 ### Zähler
 
 - Die Integration speichert Eigenverbrauch und Einspeisung je Stunde selbst (etwa 0,3 MB pro Jahr). Ein getauschter oder umbenannter Zähler oder eine neue Datenbank löscht die alte Ersparnis nicht mehr. Nur „Neu berechnen“ liest alles neu.
-- Werte, die bis zu 3 Tage verspätet ankommen, zählen jetzt mit. Bei späteren drücke „Neu berechnen“.
+- Werte, die bis zu 3 Tage verspätet ankommen, zählen jetzt mit. Bei späteren hilft „Neu berechnen“, außer du hast schon einen Zähler getauscht oder eine neue Datenbank: Dann geht dabei alte Ersparnis verloren.
 - Neue Hinweise unter Reparaturen: Ein Zähler liefert seit 24 Stunden keine Werte, oder Einspeisung oder Netzbezug haben später Statistik als die PV-Anlage.
 
 ### Sensoren

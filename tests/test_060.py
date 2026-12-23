@@ -18,6 +18,8 @@ from homeassistant.util import dt as dt_util
 from custom_components.pv_amortisation import calc
 from custom_components.pv_amortisation.const import DOMAIN
 
+from custom_components.pv_amortisation.coordinator import PVAmortisationCoordinator
+
 from .common import async_set_dashboard
 from .test_fix_051 import CT, EUR, _since
 from .test_integration import LEGACY, _import_mean, _value
@@ -157,6 +159,57 @@ async def test_new_tariff_from_date_keeps_old_entity(ha, hass: HomeAssistant, fr
     assert _total(hass) == pytest.approx(expected, abs=0.01)
 
 
+async def test_wrong_entity_can_be_undone(ha, hass: HomeAssistant, freezer) -> None:
+    """Gemerkte Preise überstehen einen Fehlgriff, auch ohne Verlauf im Recorder."""
+    now = dt_util.utcnow()
+    start = await _base(hass, 48)
+    _import_mean(hass, "sensor.falsch", "ct/kWh", 90.0, start)
+    freezer.move_to(start - timedelta(hours=1))
+    hass.states.async_set(IN, "20", CT)
+    freezer.move_to(now)
+    await async_wait_recording_done(hass)
+    since = _since()
+    entry = await _entry(hass, price_import_entity=IN, price_from=since)
+    assert _total(hass) == pytest.approx(48 * _hour(20), abs=0.01)
+    hass.states.async_remove(IN)
+
+    async def no_history(self, *args, **kwargs):
+        return [], []
+
+    earlier = (dt_util.now() - timedelta(days=12)).date().isoformat()
+    with patch.object(PVAmortisationCoordinator, "_async_state_steps", no_history):
+        await _set_options(hass, entry, price_import_entity="sensor.falsch", price_from=earlier)
+        assert _total(hass) == pytest.approx(48 * _hour(90), abs=0.01)
+        # Weg aus der README: Entität, dann Datum um einen Tag ändern und zurück
+        await _set_options(hass, entry, price_import_entity=IN)
+        assert _total(hass) == pytest.approx(48 * _hour(90), abs=0.01)
+        await _set_options(hass, entry, price_from=since)
+        await _set_options(hass, entry, price_from=earlier)
+        assert _total(hass) == pytest.approx(48 * _hour(20), abs=0.01)
+        # Datum leeren ändert nichts
+        options = {k: v for k, v in entry.options.items() if k != "price_from"}
+        hass.config_entries.async_update_entry(entry, options=options)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert _total(hass) == pytest.approx(48 * _hour(20), abs=0.01)
+
+
+async def test_open_valuation_survives_restart(ha, hass: HomeAssistant) -> None:
+    """"Neu berechnen" liest ein, das Bewerten scheitert, danach Neustart."""
+    start = await _recent(hass, grid_out=40)
+    entry = await _entry(hass)
+    _import(hass, "sensor.grid_out", "kWh", "energy", start, 79, 0.4)
+    await async_wait_recording_done(hass)
+    with patch.object(entry.runtime_data, "_async_add_prices", side_effect=RuntimeError):
+        await entry.runtime_data.async_recalculate()
+        await hass.async_block_till_done()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    total = _total(hass)
+    await entry.runtime_data.async_recalculate()
+    await hass.async_block_till_done()
+    assert _total(hass) == pytest.approx(total)
+
+
 async def test_new_entity_without_value_uses_fixed_price(
     ha, hass: HomeAssistant, freezer
 ) -> None:
@@ -195,7 +248,8 @@ async def test_update_from_051(ha, hass: HomeAssistant) -> None:
     entry = await _entry(hass, price_import_entity="input_number.weg", price_from=_since())
     memory = {str(int((start + timedelta(hours=i)).timestamp())): 0.2 for i in range(49)}
     old_day = dt_util.as_local(start - timedelta(days=30)).date().isoformat()
-    await _downgrade(hass, entry, {**entry.runtime_data._state["daily"], old_day: 5.0},
+    daily = {d: v * _hour(20) / PER_HOUR for d, v in entry.runtime_data._state["daily"].items()}
+    await _downgrade(hass, entry, {**daily, old_day: 5.0},
                      {"import": memory, "export": {}})
     assert _total(hass) == pytest.approx(48 * _hour(20) + 5, abs=0.01)
     await _set_options(hass, entry, price_import=50)

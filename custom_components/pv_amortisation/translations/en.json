@@ -19,11 +19,11 @@
           "investment": "Total cost incl. battery. Increase it for extensions.",
           "commissioning_date": "Statistics before this day are ignored.",
           "start_savings": "Savings from before Home Assistant had data (e.g. from the inverter app).",
-          "price_import": "In ct/kWh, greater than 0. Used before \"Own prices apply from\" and for hours for which the entity never had a value. A new amount applies from the hour you save it. Earlier hours keep their price.",
+          "price_import": "In ct/kWh, greater than 0. Used for hours for which no price entity was selected or the entity never had a value. A new amount applies from the hour you save it. Earlier hours keep their price.",
           "price_export": "In ct/kWh, 0 allowed (no feed-in tariff). Same rules as the electricity price.",
           "price_import_entity": "Sensor, input_number or number. Takes priority over the fixed price. A new value applies from the hour it changes. If you choose a different entity, it applies from now on. If it should apply earlier, change \"Own prices apply from\" at the same time. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh.",
           "price_export_entity": "Same as the electricity price entity.",
-          "price_from": "The selected price entity applies from this day. Before it, whatever was set previously still applies. Example for a new tariff: select the new entity and enter the first day of the new tariff. Empty = from installing the integration, or from selecting the entity if you add it later.",
+          "price_from": "The selected price entity applies from this day. Only change the date when you also select a different entity: the old one then still applies before it. If only the price of the same entity changed, leave the date as it is, otherwise the fixed price applies before it. Empty = from installing the integration, or from selecting the entity if you add it later.",
           "feed_in_from": "Before this day, exported energy is valued at 0, whatever the entity or fixed price say (e.g. until grid registration). Empty = always paid."
         }
       }
@@ -39,7 +39,7 @@
     "step": {
       "init": {
         "title": "PV Amortisation",
-        "description": "If a past price is wrong, enter the correct one for that period.",
+        "description": "If a past price is wrong, enter the correct one for that period. The \"Recalculate\" button does not help with that. It reads all meter values again, and after replacing a meter or with a new database, earlier savings are lost.",
         "menu_options": {
           "settings": "Change settings",
           "add_correction": "Enter a price for a period",
@@ -63,11 +63,11 @@
           "investment": "Total cost incl. battery. Increase it for extensions.",
           "commissioning_date": "Statistics before this day are ignored.",
           "start_savings": "Savings from before Home Assistant had data (e.g. from the inverter app).",
-          "price_import": "In ct/kWh, greater than 0. Used before \"Own prices apply from\" and for hours for which the entity never had a value. A new amount applies from the hour you save it. Earlier hours keep their price.",
+          "price_import": "In ct/kWh, greater than 0. Used for hours for which no price entity was selected or the entity never had a value. A new amount applies from the hour you save it. Earlier hours keep their price.",
           "price_export": "In ct/kWh, 0 allowed (no feed-in tariff). Same rules as the electricity price.",
           "price_import_entity": "Sensor, input_number or number. Takes priority over the fixed price. A new value applies from the hour it changes. If you choose a different entity, it applies from now on. If it should apply earlier, change \"Own prices apply from\" at the same time. Unit €/kWh, ct/kWh or €/MWh; without a unit, values of 1 or more count as ct/kWh.",
           "price_export_entity": "Same as the electricity price entity.",
-          "price_from": "The selected price entity applies from this day. Before it, whatever was set previously still applies. Example for a new tariff: select the new entity and enter the first day of the new tariff. Empty = from installing the integration, or from selecting the entity if you add it later.",
+          "price_from": "The selected price entity applies from this day. Only change the date when you also select a different entity: the old one then still applies before it. If only the price of the same entity changed, leave the date as it is, otherwise the fixed price applies before it. Empty = from installing the integration, or from selecting the entity if you add it later.",
           "feed_in_from": "Before this day, exported energy is valued at 0, whatever the entity or fixed price say (e.g. until grid registration). Empty = always paid."
         },
         "description": "All energy values come from the energy dashboard: solar, battery, grid import, export and, if configured, home consumption (Home Assistant 2026.11 or later). The home consumption meter should count total consumption in the house in kWh, without battery charging. At least one solar source is required. Prices do not come from the dashboard."

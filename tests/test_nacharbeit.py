@@ -238,7 +238,7 @@ async def test_price_memory_is_lean(ha, hass: HomeAssistant, freezer) -> None:
     own_from = (start + timedelta(hours=24)).astimezone(dt_util.get_default_time_zone())
     entry = await _entry(hass, price_import_entity="input_number.strompreis",
                          price_from=own_from.date().isoformat())
-    memory = entry.runtime_data._prices["import"]
+    memory = entry.runtime_data._prices["input_number.strompreis"]
     own_from_ts = dt_util.start_of_local_day(own_from.date()).timestamp()
     assert memory and all(int(k) >= own_from_ts for k in memory)
 
@@ -296,8 +296,8 @@ async def test_restart_without_history_carries_last_price(
     coordinator = entry.runtime_data
     # Gedächtnis auf die ersten 10 Stunden kürzen, dann "Neustart" simulieren:
     # gleicher Wert, aber last_changed = jetzt, Verlauf gelöscht.
-    keys = sorted(coordinator._prices["import"], key=int)
-    coordinator._prices["import"] = {k: coordinator._prices["import"][k] for k in keys[:10]}
+    keys = sorted(coordinator._prices["input_number.strompreis"], key=int)
+    coordinator._prices["input_number.strompreis"] = {k: coordinator._prices["input_number.strompreis"][k] for k in keys[:10]}
     old_changed = hass.states.get("input_number.strompreis").last_changed
     hass.states.async_set(
         "input_number.strompreis", "25", {"unit_of_measurement": "ct/kWh"}, force_update=True
