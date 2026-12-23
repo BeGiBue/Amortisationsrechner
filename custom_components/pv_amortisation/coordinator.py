@@ -32,7 +32,6 @@ from .calc import (
     Summary,
     clean_price_memory,
     convert_price,
-    correct_mistaken_units,
     hour_savings,
     is_timestamp,
     is_valid_state,
@@ -87,12 +86,12 @@ def _floor_hour(ts: float) -> float:
     return ts - (ts % HOUR)
 
 
-def _state_price(state: State) -> float | None:
+def _state_price(state: State, fallback_unit: str | None) -> float | None:
     """Preis eines Zustands in €/kWh, umgerechnet mit seiner eigenen Einheit."""
     value = parse_number(state.state)
     if value is None:
         return None
-    return convert_price(value, state.attributes.get(ATTR_UNIT_OF_MEASUREMENT))
+    return convert_price(value, state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) or fallback_unit)
 
 
 def _load_price_steps(
@@ -100,12 +99,13 @@ def _load_price_steps(
     entity_id: str,
     start_ts: float,
     end_ts: float,
-    current: State | None,
-    statistic_unit: str | None,
+    fallback_unit: Any,
 ) -> tuple[list[float], list[float]]:
     """Liest den Verlauf einer Preis-Entität (läuft im Recorder-Thread).
 
-    Auch reine Attributänderungen, sonst fehlt eine berichtigte Einheit.
+    Auch reine Attributänderungen: Eine berichtigte Einheit gilt ab ihrer Stunde.
+    Fehlt die Einheit (zeitweise oder weil HA Attribute über 16 KB nicht
+    speichert), gilt die letzte bekannte, sonst `fallback_unit`.
     """
     states = get_significant_states(
         hass,
@@ -116,24 +116,19 @@ def _load_price_steps(
         significant_changes_only=False,
     ).get(entity_id, [])
     states.reverse()
-    # Attribute über 16 KB speichert HA nicht, dann fehlt auch die Einheit.
-    current_unit = current.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if current else None
-    fallback_unit = current_unit or statistic_unit
-    rows: list[tuple[float, float, Any]] = []
+    times: list[float] = []
+    prices: list[float] = []
+    unit = fallback_unit
     while states:
         state = states.pop()  # verbrauchte Einträge samt Attributen freigeben
         if (number := parse_number(state.state)) is None:
             continue  # unavailable, unknown, nan
-        unit = (
-            state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if state.attributes else fallback_unit
-        )
-        if not rows or rows[-1][1:] != (number, unit):
-            rows.append((state.last_updated.timestamp(), number, unit))
-    # Der aktuelle Wert zeigt eine Berichtigung, die nach dem Zeitraum liegt.
-    if current is not None and (number := parse_number(current.state)) is not None:
-        rows.append((max(end_ts, current.last_updated.timestamp()), number, current_unit))
-    prices = correct_mistaken_units(rows)
-    return [when for when, _ in prices], [price for _, price in prices]
+        unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) or unit
+        price = convert_price(number, unit)
+        if not prices or prices[-1] != price:
+            times.append(state.last_updated.timestamp())
+            prices.append(price)
+    return times, prices
 
 
 def _value_at(steps: tuple[list[float], list[float]], ts: float) -> float | None:
@@ -513,8 +508,14 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
     ) -> tuple[list[float], list[float]]:
         """Preisverlauf als Treppenfunktion (Zeitpunkte, Preise in €/kWh)."""
         current = self.hass.states.get(entity_id)
+        current_unit = current.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if current else None
         return await get_instance(self.hass).async_add_executor_job(
-            _load_price_steps, self.hass, entity_id, start_ts, end_ts, current, statistic_unit
+            _load_price_steps,
+            self.hass,
+            entity_id,
+            start_ts,
+            end_ts,
+            current_unit or statistic_unit,
         )
 
     async def _async_fetch_hours(
@@ -622,7 +623,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             current_value: float | None = None
             current_since: float | None = None
             if (state := self.hass.states.get(ent)) is not None:
-                current_value = _state_price(state)
+                current_value = _state_price(state, statistic_units.get(ent))
                 current_since = state.last_changed.timestamp()
             memory_keys = sorted(int(k) for k in memory)
             own_from = self.own_prices_from

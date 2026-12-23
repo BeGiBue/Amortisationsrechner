@@ -238,45 +238,6 @@ def resolve_entity_price(
     return None, "none"
 
 
-# Preise, die als realistisch gelten (1 bis 200 ct/kWh). Dient nur dazu, eine
-# versehentlich falsche Einheit von einem echten Einheitenwechsel zu trennen.
-_PLAUSIBLE_PRICE = (0.01, 2.0)
-
-
-def correct_mistaken_units(rows: list[tuple[float, float, Any]]) -> list[tuple[float, float]]:
-    """Rechnet einen Preisverlauf (Zeit, Zahl, Einheit) in (Zeit, €/kWh) um.
-
-    Bleibt die Zahl gleich und ändert sich nur die Einheit, war die alte Einheit
-    ein Versehen (28 €/kWh -> 28 ct/kWh). Werte davor mit dieser Einheit bekommen
-    die neue, wenn sie nur damit realistisch sind. So bleibt ein richtiger alter
-    Preis (0,25 €/kWh) auch dann stehen, wenn jemand Einheit und Zahl in zwei
-    Schritten umstellt.
-    """
-    result: list[tuple[float, float]] = []
-    corrected_unit: Any = None
-    mistaken_unit: Any = None
-    active = False
-    for i in range(len(rows) - 1, -1, -1):
-        when, number, unit = rows[i]
-        if i + 1 < len(rows) and rows[i + 1][1] == number and rows[i + 1][2] != unit:
-            if not (active and unit == mistaken_unit):
-                corrected_unit, mistaken_unit, active = rows[i + 1][2], unit, True
-        elif active and unit != mistaken_unit:
-            active = False
-        price = convert_price(number, unit)
-        if active:
-            corrected = convert_price(number, corrected_unit)
-            if not _is_plausible(price) and _is_plausible(corrected):
-                price = corrected
-        result.append((when, price))
-    result.reverse()
-    return result
-
-
-def _is_plausible(price: float) -> bool:
-    return _PLAUSIBLE_PRICE[0] <= abs(price) <= _PLAUSIBLE_PRICE[1]
-
-
 def is_valid_state(stored: Any) -> bool:
     """Prüft einen geladenen Rechenstand auf Aufbau und endliche Zahlen."""
     if not isinstance(stored, dict) or not isinstance(stored.get("signature"), str):

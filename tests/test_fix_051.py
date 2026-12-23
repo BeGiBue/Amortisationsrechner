@@ -13,7 +13,8 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 )
 
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from custom_components.pv_amortisation import calc
@@ -249,39 +250,46 @@ async def _price_history(hass, freezer, changes, **options):
     )
 
 
-async def test_corrected_unit_applies_to_past(ha, hass: HomeAssistant, freezer) -> None:
-    """28 €/kWh wird zu 28 ct/kWh berichtigt: gilt auch für die Stunden davor."""
+async def test_corrected_unit_applies_from_its_hour(ha, hass: HomeAssistant, freezer) -> None:
+    """28 €/kWh wird zu 28 ct/kWh berichtigt: gilt ab der Stunde der Korrektur."""
     entry = await _price_history(hass, freezer, [(-1, "28", EUR), (24.5, "28", CT)])
-    expected = 48 * (0.6 * 0.28 + 0.032)
+    expected = 23 * (0.6 * 28 + 0.032) + 25 * (0.6 * 0.28 + 0.032)
     assert _total(hass) == pytest.approx(expected, abs=0.01)
     await entry.runtime_data.async_recalculate()
     await hass.async_block_till_done()
     assert _total(hass) == pytest.approx(expected, abs=0.01)
 
 
-async def test_unit_corrected_after_last_hour(ha, hass: HomeAssistant, freezer) -> None:
-    """Einheit eben erst berichtigt und sofort neu gerechnet."""
-    entry = await _price_history(hass, freezer, [(-1, "28", EUR)])
-    assert _total(hass) > 700  # falsche Einheit, noch nicht berichtigt
-    hass.states.async_set("input_number.strompreis", "28", CT)
-    await entry.runtime_data.async_recalculate()
-    await hass.async_block_till_done()
-    assert _total(hass) == pytest.approx(48 * (0.6 * 0.28 + 0.032), abs=0.01)
-
-
-@pytest.mark.parametrize(
-    "steps",
-    [
-        [(24.2, "0.25", CT), (24.4, "35", CT)],  # erst Einheit, dann Zahl
-        [(24.2, "35", EUR), (24.4, "35", CT)],  # erst Zahl, dann Einheit
-    ],
-    ids=["einheit_zuerst", "zahl_zuerst"],
-)
-async def test_two_step_change_keeps_old_price(ha, hass: HomeAssistant, freezer, steps) -> None:
-    """Umstellung in zwei Schritten: Der richtige alte Preis bleibt 0,25 €/kWh."""
-    await _price_history(hass, freezer, [(-1, "0.25", EUR), *steps])
-    expected = 23 * (0.6 * 0.25 + 0.032) + 25 * (0.6 * 0.35 + 0.032)
+@pytest.mark.parametrize("old", ["0.5", "-0.5", "0"])
+async def test_low_price_is_not_reinterpreted(ha, hass: HomeAssistant, freezer, old) -> None:
+    """Niedrige Preise bleiben, auch wenn erst die Einheit und dann die Zahl wechselt."""
+    await _price_history(
+        hass, freezer, [(-1, old, CT), (24.2, old, EUR), (24.4, "0.30", EUR)]
+    )
+    expected = 23 * (0.6 * float(old) / 100 + 0.032) + 25 * (0.6 * 0.30 + 0.032)
     assert _total(hass) == pytest.approx(expected, abs=0.01)
+
+
+async def test_unit_temporarily_missing(ha, hass: HomeAssistant, freezer) -> None:
+    """Fehlt die Einheit zeitweise, gilt die letzte bekannte."""
+    mwh = {"unit_of_measurement": "€/MWh", "friendly_name": "Preis"}
+    await _price_history(
+        hass, freezer, [(-1, "85", mwh), (10, "95", {"friendly_name": "Preis"}), (20, "85", mwh)]
+    )
+    expected = 38 * 0.6 * 0.085 + 10 * 0.6 * 0.095 + 48 * 0.032
+    assert _total(hass) == pytest.approx(expected, abs=0.01)
+
+
+async def test_calculation_waits_for_ha_start(ha, hass: HomeAssistant) -> None:
+    """Beim HA-Start wird erst gerechnet, wenn alles geladen ist."""
+    await _base(hass, 48)
+    hass.set_state(CoreState.starting)
+    entry = await _entry(hass)
+    assert not entry.runtime_data.ready
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _total(hass) == pytest.approx(48 * PER_HOUR, abs=0.01)
 
 
 async def test_oversized_attributes_use_current_unit(ha, hass: HomeAssistant, freezer) -> None:
@@ -289,15 +297,6 @@ async def test_oversized_attributes_use_current_unit(ha, hass: HomeAssistant, fr
     big = {"unit_of_measurement": "€/MWh", "prices": ["x" * 100] * 300}
     await _price_history(hass, freezer, [(-1, "85", big)])
     assert _total(hass) == pytest.approx(48 * (0.6 * 0.085 + 0.032), abs=0.01)
-
-
-def test_correct_mistaken_units() -> None:
-    fix = calc.correct_mistaken_units
-    assert fix([(0, 27, "€/kWh"), (1, 28, "€/kWh"), (2, 28, "ct/kWh")]) == [
-        (0, 0.27), (1, 0.28), (2, 0.28)
-    ]
-    assert fix([(0, 0.28, "ct/kWh"), (1, 0.28, "€/kWh")]) == [(0, 0.28), (1, 0.28)]
-    assert fix([(0, 0.25, "€/kWh"), (1, 25, "ct/kWh")]) == [(0, 0.25), (1, 0.25)]
 
 
 @pytest.mark.parametrize("key", ["processed_until", "history_start", "installed_at"])
