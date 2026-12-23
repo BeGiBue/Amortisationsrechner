@@ -230,3 +230,102 @@ def test_valid_state_from_050_is_accepted() -> None:
         "last_export_price": None, "source_counts": {"self_house": 3},
         "history_start": 1761951600.0, "house_entity": "sensor.x", "house_first": 1761951600.0,
     })
+
+
+# ------------------------------------------- Nacharbeit nach den Prüfungen zu #7
+
+
+async def _price_history(hass, freezer, changes, **options):
+    """Legt Preisänderungen (Stunde, Wert, Attribute) an und rechnet 48 Stunden."""
+    now = dt_util.utcnow()
+    start = await _base(hass, 48)
+    for hour, value, attrs in changes:
+        freezer.move_to(start + timedelta(hours=hour))
+        hass.states.async_set("input_number.strompreis", value, attrs)
+    freezer.move_to(now)
+    await async_wait_recording_done(hass)
+    return await _entry(
+        hass, price_import_entity="input_number.strompreis", price_from=_since(), **options
+    )
+
+
+async def test_corrected_unit_applies_to_past(ha, hass: HomeAssistant, freezer) -> None:
+    """28 €/kWh wird zu 28 ct/kWh berichtigt: gilt auch für die Stunden davor."""
+    entry = await _price_history(hass, freezer, [(-1, "28", EUR), (24.5, "28", CT)])
+    expected = 48 * (0.6 * 0.28 + 0.032)
+    assert _total(hass) == pytest.approx(expected, abs=0.01)
+    await entry.runtime_data.async_recalculate()
+    await hass.async_block_till_done()
+    assert _total(hass) == pytest.approx(expected, abs=0.01)
+
+
+async def test_unit_corrected_after_last_hour(ha, hass: HomeAssistant, freezer) -> None:
+    """Einheit eben erst berichtigt und sofort neu gerechnet."""
+    entry = await _price_history(hass, freezer, [(-1, "28", EUR)])
+    assert _total(hass) > 700  # falsche Einheit, noch nicht berichtigt
+    hass.states.async_set("input_number.strompreis", "28", CT)
+    await entry.runtime_data.async_recalculate()
+    await hass.async_block_till_done()
+    assert _total(hass) == pytest.approx(48 * (0.6 * 0.28 + 0.032), abs=0.01)
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [(24.2, "0.25", CT), (24.4, "35", CT)],  # erst Einheit, dann Zahl
+        [(24.2, "35", EUR), (24.4, "35", CT)],  # erst Zahl, dann Einheit
+    ],
+    ids=["einheit_zuerst", "zahl_zuerst"],
+)
+async def test_two_step_change_keeps_old_price(ha, hass: HomeAssistant, freezer, steps) -> None:
+    """Umstellung in zwei Schritten: Der richtige alte Preis bleibt 0,25 €/kWh."""
+    await _price_history(hass, freezer, [(-1, "0.25", EUR), *steps])
+    expected = 23 * (0.6 * 0.25 + 0.032) + 25 * (0.6 * 0.35 + 0.032)
+    assert _total(hass) == pytest.approx(expected, abs=0.01)
+
+
+async def test_oversized_attributes_use_current_unit(ha, hass: HomeAssistant, freezer) -> None:
+    """Über 16 KB speichert HA keine Attribute: Einheit des aktuellen Werts nehmen."""
+    big = {"unit_of_measurement": "€/MWh", "prices": ["x" * 100] * 300}
+    await _price_history(hass, freezer, [(-1, "85", big)])
+    assert _total(hass) == pytest.approx(48 * (0.6 * 0.085 + 0.032), abs=0.01)
+
+
+def test_correct_mistaken_units() -> None:
+    fix = calc.correct_mistaken_units
+    assert fix([(0, 27, "€/kWh"), (1, 28, "€/kWh"), (2, 28, "ct/kWh")]) == [
+        (0, 0.27), (1, 0.28), (2, 0.28)
+    ]
+    assert fix([(0, 0.28, "ct/kWh"), (1, 0.28, "€/kWh")]) == [(0, 0.28), (1, 0.28)]
+    assert fix([(0, 0.25, "€/kWh"), (1, 25, "ct/kWh")]) == [(0, 0.25), (1, 0.25)]
+
+
+@pytest.mark.parametrize("key", ["processed_until", "history_start", "installed_at"])
+async def test_impossible_timestamp_is_rebuilt(ha, hass: HomeAssistant, key) -> None:
+    await _base(hass, 48)
+    entry = await _entry(hass)
+    coordinator = entry.runtime_data
+    await coordinator._store.async_save({**coordinator._state, key: 1.8e12})
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _total(hass) == pytest.approx(48 * PER_HOUR, abs=0.01)
+
+
+async def test_damaged_state_keeps_installation_time(ha, hass: HomeAssistant) -> None:
+    """Der Installationszeitpunkt bestimmt ohne Datum, ab wann eigene Preise gelten."""
+    await _base(hass, 48)
+    entry = await _entry(hass)
+    coordinator = entry.runtime_data
+    installed = coordinator._state["installed_at"] - 86400
+    await coordinator._store.async_save(
+        {**coordinator._state, "installed_at": installed, "daily": None}
+    )
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.runtime_data._state["installed_at"] == installed
+
+
+def test_price_file_rejects_leading_zeros() -> None:
+    assert calc.clean_price_memory({"import": {"0001766000000": 0.2}, "export": {}}) == (
+        {"import": {}, "export": {}}, 1
+    )

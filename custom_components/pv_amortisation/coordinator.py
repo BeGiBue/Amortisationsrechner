@@ -11,7 +11,7 @@ import json
 from typing import Any
 
 from homeassistant.components.recorder import get_instance
-from homeassistant.components.recorder.history import state_changes_during_period
+from homeassistant.components.recorder.history import get_significant_states
 from homeassistant.components.recorder.statistics import (
     get_metadata,
     statistics_during_period,
@@ -32,7 +32,9 @@ from .calc import (
     Summary,
     clean_price_memory,
     convert_price,
+    correct_mistaken_units,
     hour_savings,
+    is_timestamp,
     is_valid_state,
     parse_number,
     resolve_entity_price,
@@ -91,6 +93,47 @@ def _state_price(state: State) -> float | None:
     if value is None:
         return None
     return convert_price(value, state.attributes.get(ATTR_UNIT_OF_MEASUREMENT))
+
+
+def _load_price_steps(
+    hass: HomeAssistant,
+    entity_id: str,
+    start_ts: float,
+    end_ts: float,
+    current: State | None,
+    statistic_unit: str | None,
+) -> tuple[list[float], list[float]]:
+    """Liest den Verlauf einer Preis-Entität (läuft im Recorder-Thread).
+
+    Auch reine Attributänderungen, sonst fehlt eine berichtigte Einheit.
+    """
+    states = get_significant_states(
+        hass,
+        dt_util.utc_from_timestamp(start_ts),
+        dt_util.utc_from_timestamp(end_ts),
+        [entity_id],
+        include_start_time_state=True,
+        significant_changes_only=False,
+    ).get(entity_id, [])
+    states.reverse()
+    # Attribute über 16 KB speichert HA nicht, dann fehlt auch die Einheit.
+    current_unit = current.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if current else None
+    fallback_unit = current_unit or statistic_unit
+    rows: list[tuple[float, float, Any]] = []
+    while states:
+        state = states.pop()  # verbrauchte Einträge samt Attributen freigeben
+        if (number := parse_number(state.state)) is None:
+            continue  # unavailable, unknown, nan
+        unit = (
+            state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if state.attributes else fallback_unit
+        )
+        if not rows or rows[-1][1:] != (number, unit):
+            rows.append((state.last_updated.timestamp(), number, unit))
+    # Der aktuelle Wert zeigt eine Berichtigung, die nach dem Zeitraum liegt.
+    if current is not None and (number := parse_number(current.state)) is not None:
+        rows.append((max(end_ts, current.last_updated.timestamp()), number, current_unit))
+    prices = correct_mistaken_units(rows)
+    return [when for when, _ in prices], [price for _, price in prices]
 
 
 def _value_at(steps: tuple[list[float], list[float]], ts: float) -> float | None:
@@ -228,8 +271,8 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         installed_at = None
         if stored:
             LOGGER.warning("Gespeicherter Rechenstand ist beschädigt, rechne komplett neu")
-            if isinstance(stored, dict):
-                installed_at = parse_number(stored.get("installed_at"))
+            if isinstance(stored, dict) and is_timestamp(stored.get("installed_at")):
+                installed_at = stored["installed_at"]
         self._state = self._fresh_state(installed_at)
         await self._store.async_save(self._state)
 
@@ -320,8 +363,8 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             # fort, ohne schon gerechnete Tage doppelt zu zählen.
             daily = dict(self._state["daily"])
             pstate = PriceState(
-                self._state["last_import_price"],
-                self._state["last_export_price"],
+                self._state.get("last_import_price"),
+                self._state.get("last_export_price"),
                 dict(self._state["source_counts"]),
             )
             processed_until = self._state["processed_until"]
@@ -466,26 +509,13 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         return units
 
     async def _async_state_steps(
-        self, entity_id: str, start_ts: float, end_ts: float
+        self, entity_id: str, start_ts: float, end_ts: float, statistic_unit: str | None
     ) -> tuple[list[float], list[float]]:
         """Preisverlauf als Treppenfunktion (Zeitpunkte, Preise in €/kWh)."""
-        result = await get_instance(self.hass).async_add_executor_job(
-            lambda: state_changes_during_period(
-                self.hass,
-                dt_util.utc_from_timestamp(start_ts),
-                dt_util.utc_from_timestamp(end_ts),
-                entity_id,
-                include_start_time_state=True,
-            )
+        current = self.hass.states.get(entity_id)
+        return await get_instance(self.hass).async_add_executor_job(
+            _load_price_steps, self.hass, entity_id, start_ts, end_ts, current, statistic_unit
         )
-        times: list[float] = []
-        values: list[float] = []
-        for state in result.get(entity_id, []):
-            if (price := _state_price(state)) is None:
-                continue  # unavailable, unknown, nan
-            times.append(state.last_changed.timestamp())
-            values.append(price)
-        return times, values
 
     async def _async_fetch_hours(
         self,
@@ -583,7 +613,9 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             means = series(prices, ent, "mean")
             missing = [ts for ts in hours if ts not in means]
             steps = (
-                await self._async_state_steps(ent, min(missing), max(missing) + HOUR)
+                await self._async_state_steps(
+                    ent, min(missing), max(missing) + HOUR, statistic_units.get(ent)
+                )
                 if missing
                 else ([], [])
             )

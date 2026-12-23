@@ -83,6 +83,8 @@ Entscheider jeweils Projektinhaber, Status gültig.
 | Issue | Fragestellung | Entscheidung | Begründung | Auswirkung |
 |---|---|---|---|---|
 | #5 | Reihenfolge nach dem Review | Erst 0.5.1 mit Fehlerbehebungen (HA 2027.1, Absturz bei kleiner Ersparnis, falsch gelesene Preise), danach 0.6.0 | HA 2027.1 erscheint voraussichtlich am 6. Januar | Zwei Updates |
+| #5 | Nur die Einheit einer Preis-Entität wird berichtigt | Gilt rückwirkend, auch für die Stunden davor | Gleiche Zahl mit anderer Einheit heißt: Die alte Einheit war ein Versehen | Nur soweit der Recorder-Verlauf reicht |
+| – | Berichte an den Inhaber | Kurz halten; bei Prüfungen und Fehlern nur nennen, was nicht funktioniert | Wunsch des Inhabers | [AGENTS.md](AGENTS.md) |
 | #6 | Neuer Festpreis oder andere Preis-Entität | Bereits berechnete Stunden behalten ihren Preis, auch nach „Neu berechnen“; Funktion „gemerkte Preise verwerfen“ für Korrekturen | Beschluss „Preisänderung gilt ab Zeitpunkt der Änderung“ | Größere Preisdatei; Umsetzung in 0.6.0 |
 | #6 | Zähler mit fehlenden Daten | Hinweis bei später gestartetem Netzzähler, letzte 3 Tage immer neu rechnen, Hinweis nach 24 Stunden ohne Werte | Die Ersparnis war in Tests ohne Hinweis falsch | Umsetzung in 0.6.0 |
 | #6 | Prognose im ersten Jahr | „Voraussichtlich amortisiert am“ mit Attribut „vorläufig“, bis 365 Tage Daten da sind | Mit Winterwerten springt das Datum um Jahre | Umsetzung in 0.6.0 |
