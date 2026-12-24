@@ -274,7 +274,7 @@ async def test_corrected_price_via_dialog(ha, hass: HomeAssistant) -> None:
     base = 48 * 0.6 * 0.30
     assert _total(hass) == pytest.approx(base, abs=0.01)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["menu_options"] == ["settings", "add_correction"]
+    assert result["menu_options"] == ["settings", "add_correction", "market_price"]
 
     first = dt_util.as_local(start).date().isoformat()
     last = (dt_util.as_local(start).date() + timedelta(days=5)).isoformat()

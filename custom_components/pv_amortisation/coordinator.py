@@ -31,6 +31,7 @@ from .calc import (
     clean_price_memory,
     clean_steps,
     convert_price,
+    final_prices,
     corrected_price,
     hour_savings,
     is_entity,
@@ -49,11 +50,13 @@ from .const import (
     CHUNK_DAYS,
     CONF_COMMISSIONING_DATE,
     CONF_INVESTMENT,
+    CONF_PRICE_COMPONENTS,
     CONF_PRICE_CORRECTIONS,
     CONF_PRICE_EXPORT,
     CONF_PRICE_EXPORT_ENTITY,
     CONF_PRICE_FROM,
     CONF_FEED_IN_FROM,
+    CONF_FINAL_PRICE_ENTITIES,
     CONF_PRICE_IMPORT,
     CONF_PRICE_IMPORT_ENTITY,
     CONF_START_SAVINGS,
@@ -68,6 +71,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from . import hints
+from .components import PriceComponents
 from .energy_source import EnergyStats, async_get_energy_stats
 from .lazy_store import LazyStore
 from .ledger import Ledger
@@ -256,7 +260,11 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                     )
             elif self._state["daily"]:
                 # Update von 0.5: Tage behalten, für die es keine Statistik mehr gibt
-                self._ledger.legacy_daily = dict(self._state["daily"])
+                # (ohne die Gebühr, sie wird beim Bewerten erneut abgezogen)
+                fees = self._state.get("fees", {})
+                self._ledger.legacy_daily = {
+                    day: value + fees.get(day, 0.0) for day, value in self._state["daily"].items()
+                }
             stored = await self._price_store.async_load()
             if stored is not None:
                 self._load_prices(stored)
@@ -371,6 +379,21 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                 self._entity_steps[kind], changed = new, True
         self._known_price_from = price_from
         return changed
+
+    def last_price(self, kind: str) -> dict[str, Any] | None:
+        """Preis der letzten gerechneten Stunde (ct/kWh), Stunde und Herkunft."""
+        last = (self._state or {}).get("last_prices")
+        if not last:
+            return None
+        return {
+            "price": round(last[kind] * 100, 3),
+            "stunde": _local_time(last["start"]).isoformat(),
+            "quelle": last.get(f"{kind}_source"),
+        }
+
+    def entity_ever_used(self, kind: str) -> bool:
+        """True, wenn für diese Preisart je eine Preis-Entität gewählt war."""
+        return any(step[1] for step in self._entity_steps[kind])
 
     @property
     def own_prices_from(self) -> float | None:
@@ -598,13 +621,16 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                 d: dict(v) for d, v in self._state["day_counts"].items() if d < key
             }
             high_prices = {k: dict(v) for k, v in self._state["high_prices"].items()}
+        components = PriceComponents(self.conf.get(CONF_PRICE_COMPONENTS) or [])
         statistic_units = await self._async_statistic_units()
         hours = self._ledger.select(_floor_hour(begin))
         blocks: dict[float, list[HourData]] = {}
         for h in hours:
             blocks.setdefault(h.start // (CHUNK_DAYS * 86400), []).append(h)
         for block in blocks.values():
-            await self._async_add_prices(block, statistic_units, cfg, high_prices)
+            await self._async_add_prices(
+                block, statistic_units, cfg, high_prices, components
+            )
             for h in block:
                 day = _day(h.start)
                 pstate = PriceState(day_counts.setdefault(day, {}))
@@ -628,12 +654,28 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                     }
                 )
         assert self._ledger.until is not None
+        fees: dict[str, float] = {}
+        if first_day is not None:
+            key = first_day.isoformat()
+            fees = {d: v for d, v in self._state.get("fees", {}).items() if d < key}
+        if daily:
+            # Nicht für Tage vor den ersten Werten und nur bis zur letzten Stunde
+            first_fee = max(first_day or date.min, date.fromisoformat(min(daily)))
+            if commissioning:
+                first_fee = max(first_fee, _local_time(commissioning).date())
+            last = _local_time(self._ledger.until - HOUR).date()
+            for day, fee in components.fees(first_fee, last).items():
+                daily[day] = daily.get(day, 0.0) - fee
+                fees[day] = fee
         keep_from = self._reread_day(self._ledger.until).isoformat()
         for day in [d for d in day_counts if d < keep_from]:
             for key, number in day_counts.pop(day).items():
                 counts[key] = counts.get(key, 0) + number
+        if hours:
+            self._state["last_prices"] = final_prices(hours[-1], cfg)
         self._state.update(
             daily=daily,
+            fees=fees,
             source_counts=counts,
             day_counts=day_counts,
             high_prices=high_prices,
@@ -850,6 +892,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         statistic_units: dict[str, str | None],
         cfg: PriceSettings,
         high_prices: dict[str, dict[str, Any]],
+        components: PriceComponents,
     ) -> None:
         """Trägt Festpreise, eingetragene Preise und Preise der Entitäten ein."""
         corrections = self.conf.get(CONF_PRICE_CORRECTIONS) or []
@@ -882,6 +925,14 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                 statistic_units.get(entity),
             )
             self._note_high_prices(kind, entity, section, cfg, high_prices)
+            if entity in (self.conf.get(CONF_FINAL_PRICE_ENTITIES) or {}).get(kind, ()):
+                continue
+            # Börsenpreis: Steuer, Aufschläge und Abzüge dazu. Gemerkt ist er ohne.
+            attr = f"sensor_{kind}_price"
+            final = components.import_price if kind == "import" else components.export_price
+            for h in section:
+                if (price := getattr(h, attr)) is not None:
+                    setattr(h, attr, final(price, _local_time(h.start)))
 
     async def _async_entity_prices(
         self,

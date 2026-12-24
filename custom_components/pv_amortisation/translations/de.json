@@ -21,8 +21,8 @@
           "start_savings": "Ersparnis aus der Zeit, bevor Home Assistant Daten hatte (z. B. aus der Wechselrichter-App).",
           "price_import": "In ct/kWh, größer als 0. Gilt für Stunden, für die keine Preis-Entität gewählt war oder die Entität noch nie einen Wert hatte. Ein neuer Betrag gilt ab der Stunde, in der du ihn speicherst. Ältere Stunden behalten ihren Preis.",
           "price_export": "In ct/kWh, 0 erlaubt (keine Vergütung). Regeln wie beim Strompreis.",
-          "price_import_entity": "Sensor, input_number oder number. Hat Vorrang vor dem Festpreis. Ein neuer Wert gilt ab der Stunde seiner Änderung. Wählst du eine andere Entität, gilt sie ab jetzt. Soll sie ab einem anderen Tag gelten, ändere zugleich „Eigene Preise gelten ab“. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
-          "price_export_entity": "Wie bei der Strompreis-Entität.",
+          "price_import_entity": "Sensor, input_number oder number. Hat Vorrang vor dem Festpreis. Ein neuer Wert gilt ab der Stunde seiner Änderung. Wählst du eine andere Entität, gilt sie ab jetzt. Soll sie ab einem anderen Tag gelten, ändere zugleich „Eigene Preise gelten ab“. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh. Liefert die Entität nur den Börsenpreis, ergänze Steuer und Aufschläge unter Konfigurieren → „Börsenpreis“.",
+          "price_export_entity": "Wie bei der Strompreis-Entität. Für Direktvermarktung: Entität mit dem Börsenpreis wählen und bei „Eigene Preise gelten ab“ den ersten Tag der Direktvermarktung eintragen. Prämie und Gebühren trägst du danach unter Konfigurieren → „Börsenpreis“ ein.",
           "price_from": "Ab diesem Tag gilt die gewählte Preis-Entität. Wählst du zugleich eine andere Entität, gilt davor weiter die alte. Hat sich nur der Preis derselben Entität geändert, lass das Datum stehen, sonst gilt davor der Festpreis. Leer = ab Installation der Integration, bei einer später gewählten Entität ab ihrer Auswahl. Löschst du ein Datum, behalten alte Stunden ihren Preis. Falsche Entität gewählt? In der README steht unter „Tarif wechseln“, wie du das berichtigst.",
           "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung."
         }
@@ -43,7 +43,8 @@
         "menu_options": {
           "settings": "Einstellungen ändern",
           "add_correction": "Preis für einen Zeitraum eintragen",
-          "remove_correction": "Eingetragene Preise löschen"
+          "remove_correction": "Eingetragene Preise löschen",
+          "market_price": "Börsenpreis: Aufschläge, Marktprämie, Gebühren"
         }
       },
       "settings": {
@@ -65,8 +66,8 @@
           "start_savings": "Ersparnis aus der Zeit, bevor Home Assistant Daten hatte (z. B. aus der Wechselrichter-App).",
           "price_import": "In ct/kWh, größer als 0. Gilt für Stunden, für die keine Preis-Entität gewählt war oder die Entität noch nie einen Wert hatte. Ein neuer Betrag gilt ab der Stunde, in der du ihn speicherst. Ältere Stunden behalten ihren Preis.",
           "price_export": "In ct/kWh, 0 erlaubt (keine Vergütung). Regeln wie beim Strompreis.",
-          "price_import_entity": "Sensor, input_number oder number. Hat Vorrang vor dem Festpreis. Ein neuer Wert gilt ab der Stunde seiner Änderung. Wählst du eine andere Entität, gilt sie ab jetzt. Soll sie ab einem anderen Tag gelten, ändere zugleich „Eigene Preise gelten ab“. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh.",
-          "price_export_entity": "Wie bei der Strompreis-Entität.",
+          "price_import_entity": "Sensor, input_number oder number. Hat Vorrang vor dem Festpreis. Ein neuer Wert gilt ab der Stunde seiner Änderung. Wählst du eine andere Entität, gilt sie ab jetzt. Soll sie ab einem anderen Tag gelten, ändere zugleich „Eigene Preise gelten ab“. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh. Liefert die Entität nur den Börsenpreis, ergänze Steuer und Aufschläge unter Konfigurieren → „Börsenpreis“.",
+          "price_export_entity": "Wie bei der Strompreis-Entität. Für Direktvermarktung: Entität mit dem Börsenpreis wählen und bei „Eigene Preise gelten ab“ den ersten Tag der Direktvermarktung eintragen. Prämie und Gebühren trägst du danach unter Konfigurieren → „Börsenpreis“ ein.",
           "price_from": "Ab diesem Tag gilt die gewählte Preis-Entität. Wählst du zugleich eine andere Entität, gilt davor weiter die alte. Hat sich nur der Preis derselben Entität geändert, lass das Datum stehen, sonst gilt davor der Festpreis. Leer = ab Installation der Integration, bei einer später gewählten Entität ab ihrer Auswahl. Löschst du ein Datum, behalten alte Stunden ihren Preis. Falsche Entität gewählt? In der README steht unter „Tarif wechseln“, wie du das berichtigst.",
           "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung."
         },
@@ -93,11 +94,148 @@
         "data": {
           "remove": "Diese Einträge löschen"
         }
+      },
+      "market_price": {
+        "title": "Börsenpreis ergänzen",
+        "description": "Für dynamische Tarife und Direktvermarktung. Die Einträge gelten nur für Stunden, in denen eine Preis-Entität den Börsenpreis liefert, und werden zu deren Preis gerechnet. Die monatliche Gebühr zählt immer. Liefert deine Entität schon den Endpreis, brauchst du hier nichts einzutragen.",
+        "menu_options": {
+          "import_surcharge": "Bezug: Aufschlag",
+          "import_vat": "Bezug: Mehrwertsteuer",
+          "export_premium": "Einspeisung: Marktprämie eines Monats",
+          "export_deduction": "Einspeisung: Abzug je kWh",
+          "export_fee": "Einspeisung: monatliche Gebühr",
+          "remove_component": "Einträge löschen",
+          "end_surcharge": "Bezug: Aufschlag beenden",
+          "price_type": "Börsenpreis oder Endpreis?"
+        }
+      },
+      "import_surcharge": {
+        "title": "Aufschlag auf den Strompreis",
+        "description": "Zum Beispiel Netzentgelt, Umlagen, Stromsteuer und Aufschlag des Anbieters. Treffen mehrere Aufschläge auf eine Stunde zu, werden sie addiert. Den Grundpreis lass weg, du zahlst ihn auch ohne PV-Anlage. Ändert sich ein Aufschlag, beende den alten im Menü und lege danach den neuen ab dem nächsten Tag an.",
+        "data": {
+          "value": "Aufschlag",
+          "start": "Gilt ab",
+          "end": "Gilt bis (optional)",
+          "time_from": "Täglich von (optional)",
+          "time_to": "Täglich bis (optional)",
+          "months": "Nur in diesen Monaten (optional)"
+        },
+        "data_description": {
+          "value": "In ct/kWh inkl. Mehrwertsteuer. Für einen Abschlag trage einen negativen Wert ein.",
+          "start": "Erster Tag. Liegt er in der Vergangenheit, werden die Stunden seitdem neu bewertet.",
+          "end": "Letzter Tag. Leer = ohne Ende.",
+          "time_from": "Leer = den ganzen Tag. Für zeitvariable Netzentgelte.",
+          "time_to": "Darf auch nach Mitternacht liegen, z. B. von 22:00 bis 6:00 Uhr.",
+          "months": "Leer = das ganze Jahr."
+        }
+      },
+      "import_vat": {
+        "title": "Mehrwertsteuer auf den Strompreis",
+        "description": "Gilt für den Preis der Entität, zum Beispiel wenn sie den Börsenpreis ohne Steuer liefert. Aufschläge trägst du bereits mit Steuer ein. Ein neuer Eintrag löst den bisherigen ab seinem Beginn ab.",
+        "data": {
+          "value": "Mehrwertsteuer",
+          "start": "Gilt ab"
+        },
+        "data_description": {
+          "value": "In Prozent, in Deutschland 19. Mit 0 endet sie.",
+          "start": "Erster Tag. Liegt er in der Vergangenheit, werden die Stunden seitdem neu bewertet."
+        }
+      },
+      "export_premium": {
+        "title": "Marktprämie eines Monats",
+        "description": "Trage den Betrag aus deiner Abrechnung ein. Er kommt in diesem Monat zum Preis der Entität dazu. Ein neuer Eintrag für denselben Monat ersetzt den alten.",
+        "data": {
+          "month": "Monat",
+          "value": "Marktprämie"
+        },
+        "data_description": {
+          "value": "In ct/kWh. Am genauesten: Betrag der Marktprämie in € durch alle eingespeisten kWh des Monats teilen und mal 100 nehmen. Dann stimmt die Summe auch, wenn die Prämie für Stunden mit negativen Preisen entfällt."
+        }
+      },
+      "export_deduction": {
+        "title": "Abzug bei der Einspeisung",
+        "description": "Was der Direktvermarkter je kWh einbehält. Ein neuer Eintrag löst den bisherigen ab seinem Beginn ab.",
+        "data": {
+          "value": "Abzug",
+          "start": "Gilt ab"
+        },
+        "data_description": {
+          "value": "In ct/kWh. Mit 0 endet der Abzug.",
+          "start": "Erster Tag. Liegt er in der Vergangenheit, werden die Stunden seitdem neu bewertet."
+        }
+      },
+      "export_fee": {
+        "title": "Monatliche Gebühr der Direktvermarktung",
+        "description": "Kosten, die nur durch die Direktvermarktung entstehen. Sie mindern die Ersparnis jeden Tag anteilig, auch ohne Einspeisung und unabhängig von der Preis-Entität. Ein neuer Eintrag löst den bisherigen ab seinem Beginn ab.",
+        "data": {
+          "value": "Gebühr pro Monat",
+          "start": "Gilt ab"
+        },
+        "data_description": {
+          "value": "In €. Mit 0 endet die Gebühr.",
+          "start": "Erster Tag. Liegt er in der Vergangenheit, wird sie seitdem abgezogen."
+        }
+      },
+      "remove_component": {
+        "title": "Einträge löschen",
+        "description": "Gelöschte Einträge gelten auch für die Vergangenheit nicht mehr.",
+        "data": {
+          "remove": "Diese Einträge löschen"
+        }
+      },
+      "end_surcharge": {
+        "title": "Aufschlag beenden",
+        "description": "Bis zum letzten Tag gilt der Aufschlag weiter, danach nicht mehr. Beendete Aufschläge stehen hier nicht mehr. Hast du dich beim Tag vertan, lösche den Eintrag und lege ihn neu an.",
+        "data": {
+          "entries": "Diese Aufschläge beenden",
+          "end": "Letzter Tag"
+        }
+      },
+      "import_price_type": {
+        "title": "Strompreis-Entität geändert",
+        "description": "Was liefert {name}? Davon hängt ab, ob Mehrwertsteuer und Aufschläge dazukommen. Für die Zeit mit der vorherigen Entität ändert sich nichts.",
+        "data": {
+          "price_type": "Preis der Entität"
+        }
+      },
+      "export_price_type": {
+        "title": "Vergütungs-Entität geändert",
+        "description": "Was liefert {name}? Davon hängt ab, ob Marktprämie und Abzug dazukommen. Für die Zeit mit der vorherigen Entität ändert sich nichts.",
+        "data": {
+          "price_type": "Preis der Entität"
+        }
+      },
+      "fee_end": {
+        "title": "Läuft die Direktvermarktung weiter?",
+        "description": "Es gilt noch eine monatliche Gebühr für die Direktvermarktung.",
+        "data": {
+          "keep": "Monatliche Gebühr",
+          "end": "Erster Tag ohne Gebühr"
+        },
+        "data_description": {
+          "end": "Nur nötig, wenn die Gebühr endet."
+        }
+      },
+      "price_type": {
+        "title": "Börsenpreis oder Endpreis?",
+        "description": "Mehrwertsteuer, Aufschläge, Marktprämie und Abzug kommen nur bei Entitäten dazu, die den Börsenpreis liefern. Eine geänderte Antwort gilt auch für alle vergangenen Stunden mit dieser Entität.",
+        "data": {
+          "import": "Strompreis-Entität",
+          "export": "Vergütungs-Entität"
+        }
       }
     },
     "error": {
       "end_before_start": "Das Ende liegt vor dem Beginn.",
-      "price_zero": "Der Strompreis muss größer als 0 sein."
+      "price_zero": "Der Strompreis muss größer als 0 sein.",
+      "time_incomplete": "Trage beide Uhrzeiten ein oder keine.",
+      "duplicate": "Diesen Eintrag gibt es schon.",
+      "time_equal": "Beginn und Ende sind gleich. Für den ganzen Tag lass beide Uhrzeiten leer.",
+      "date_missing": "Trage den ersten Tag ohne Gebühr ein."
+    },
+    "abort": {
+      "no_import_entity": "Für den Strompreis war noch keine Preis-Entität gewählt. Dieser Eintrag ergänzt nur den Preis einer Entität. Wähle sie zuerst unter „Einstellungen ändern“. Dein Festpreis ist bereits der Endpreis.",
+      "no_export_entity": "Für die Einspeisevergütung war noch keine Preis-Entität gewählt. Dieser Eintrag ergänzt nur den Preis einer Entität. Wähle sie zuerst unter „Einstellungen ändern“. Dein Festpreis ist bereits der Endpreis."
     }
   },
   "entity": {
@@ -122,6 +260,12 @@
       },
       "savings_year": {
         "name": "Ersparnis dieses Jahr"
+      },
+      "last_price_import": {
+        "name": "Zuletzt genutzter Strompreis"
+      },
+      "last_price_export": {
+        "name": "Zuletzt genutzte Einspeisevergütung"
       }
     },
     "button": {
@@ -165,6 +309,34 @@
       "options": {
         "import": "Strompreis",
         "export": "Einspeisevergütung"
+      }
+    },
+    "month": {
+      "options": {
+        "1": "Januar",
+        "2": "Februar",
+        "3": "März",
+        "4": "April",
+        "5": "Mai",
+        "6": "Juni",
+        "7": "Juli",
+        "8": "August",
+        "9": "September",
+        "10": "Oktober",
+        "11": "November",
+        "12": "Dezember"
+      }
+    },
+    "price_type": {
+      "options": {
+        "market": "Den Börsenpreis: Einträge dazurechnen",
+        "final": "Schon den Endpreis: nichts dazurechnen"
+      }
+    },
+    "fee_end": {
+      "options": {
+        "end": "Endet",
+        "keep": "Läuft weiter"
       }
     }
   }

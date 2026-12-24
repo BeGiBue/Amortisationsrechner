@@ -36,11 +36,54 @@ Alle Werte sind später unter *Konfigurieren* → *Einstellungen ändern* änder
 - Mit einer neuen Preis-Entität: Wähle sie aus und trage bei „Eigene Preise gelten ab“ den ersten Tag des neuen Tarifs ein. Davor gelten die Preise der alten Entität.
 - Falsche Entität gewählt: Wähle die richtige und speichere. Damit sie auch für die Zeit davor gilt, ändere danach „Eigene Preise gelten ab“ um einen Tag, speichere und stelle das richtige Datum wieder ein. Stand dort noch kein Datum, reicht es, das richtige einzutragen.
 
+Das Datum gilt für Strompreis und Vergütung gemeinsam, wenn du nur das Datum änderst. Haben beide verschiedene Beginne, ändere die Entität und das Datum in einem Schritt. Dann bleibt die andere unverändert.
+
 ### Falschen Preis berichtigen
 
 Unter *Konfigurieren* → *Preis für einen Zeitraum eintragen* legst du für Strompreis oder Vergütung einen festen Preis von einem Tag bis zu einem anderen fest. Er hat Vorrang vor Festpreis, Preis-Entität und „Einspeisevergütung ab“. Überschneiden sich Zeiträume, gilt der zuletzt eingetragene. So kannst du auch einen Tarif aus der Zeit vor der Installation nachtragen. Der Preis gilt immer für ganze Tage. Eingetragene Preise lassen sich im selben Menü löschen.
 
 Hast du dich nach dem Einrichten beim Festpreis vertippt, trage den richtigen auch für die Vergangenheit ein. Eine Änderung in den Einstellungen gilt nur ab jetzt.
+
+### Dynamischer Tarif und Direktvermarktung
+
+Liefert deine Preis-Entität schon den Endpreis (z. B. Tibber), brauchst du diesen Abschnitt nicht. Liefert sie den reinen Börsenpreis, ergänzt du den Rest unter *Konfigurieren* → *Börsenpreis: Aufschläge, Marktprämie, Gebühren*:
+
+| Eintrag | Wirkung |
+|---|---|
+| Bezug: Aufschlag | In ct/kWh inkl. Mehrwertsteuer, z. B. Netzentgelt, Umlagen, Stromsteuer. Auf Wunsch nur zu bestimmten Uhrzeiten oder in bestimmten Monaten, etwa für zeitvariable Netzentgelte. Mehrere passende Aufschläge werden addiert. |
+| Bezug: Mehrwertsteuer | In Prozent auf den Preis der Entität. |
+| Einspeisung: Marktprämie eines Monats | In ct/kWh aus deiner Abrechnung. Bis du sie einträgst, fehlt sie in der Ersparnis. |
+| Einspeisung: Abzug je kWh | Was der Direktvermarkter je kWh einbehält. |
+| Einspeisung: monatliche Gebühr | In €. Mindert die Ersparnis jeden Tag anteilig, auch ohne Einspeisung. |
+
+```
+Strompreis = Preis der Entität × (1 + Mehrwertsteuer) + Aufschläge
+Vergütung  = Preis der Entität + Marktprämie − Abzug
+```
+
+Die Einträge gelten nur für Stunden, in denen eine Preis-Entität den Börsenpreis liefert. Ausnahme ist die monatliche Gebühr, sie zählt immer. Festpreise und für einen Zeitraum eingetragene Preise sind Endpreise und bleiben unverändert. Den Grundpreis deines Stromtarifs trägst du nicht ein, weil du ihn auch ohne PV-Anlage zahlst.
+
+Beispiel: Der Börsenpreis ist 10 ct, die Mehrwertsteuer 19 %, die Aufschläge zusammen 15 ct. Selbst genutzter Strom spart dann 10 × 1,19 + 15 = 26,9 ct/kWh.
+
+Ob alles stimmt, siehst du an „Zuletzt genutzter Strompreis“ und „Zuletzt genutzte Einspeisevergütung“. Dort steht der fertige Preis der letzten gerechneten Stunde.
+
+Jeder Eintrag gilt ab dem Tag, den du angibst, auch rückwirkend. Mehrwertsteuer, Abzug und Gebühr gelten bis zum nächsten Eintrag derselben Art. Ändert sich ein Aufschlag, beende den alten über *Bezug: Aufschlag beenden* und lege den neuen ab dem nächsten Tag an. So behalten alte Stunden ihren Preis. Löschen wirkt dagegen auch auf die Vergangenheit.
+
+#### In die Direktvermarktung einsteigen
+
+1. Unter *Einstellungen ändern* den Sensor mit dem Börsenpreis als Vergütungs-Entität wählen und zugleich bei „Eigene Preise gelten ab“ den ersten Tag der Direktvermarktung eintragen. Davor gilt weiter deine bisherige Vergütung.
+2. Abzug und monatliche Gebühr ab diesem Tag eintragen.
+3. Nach jeder Abrechnung die Marktprämie des Monats eintragen. Am genauesten: Teile den Betrag der Marktprämie in € durch alle eingespeisten kWh des Monats und nimm das Ergebnis mal 100. Dann stimmt die Summe auch, wenn die Prämie für Stunden mit negativen Preisen entfällt.
+
+#### Entität wechseln oder aussteigen
+
+Wählst du eine andere Preis-Entität und hast schon Einträge, fragt die Integration, ob die neue den Börsenpreis oder schon den Endpreis liefert. Beim Endpreis rechnet sie nichts dazu. Hattest du vor dem Börsentarif eine Entität mit Endpreis, trage Steuer und Aufschläge erst ab dem ersten Tag des Börsentarifs ein. Gib beim Wechsel auch diesen Tag bei „Eigene Preise gelten ab“ an. Für die Zeit mit der alten Entität bleibt alles, wie es war. Die Antwort kannst du im selben Menü unter *Börsenpreis oder Endpreis?* ändern. Das gilt dann auch für vergangene Stunden mit dieser Entität.
+
+Endet die Direktvermarktung, leere die Vergütungs-Entität oder wähle eine andere. Gilt noch eine monatliche Gebühr, fragt die Integration nach dem ersten Tag ohne Gebühr. Leerst du das Feld erst einige Tage nach dem Ende, trage die neue Vergütung für diese Tage als Zeitraum ein.
+
+Negative Börsenpreise rechnet die Integration mit: Einspeisung mindert dann die Ersparnis. Regelt dein Vermarkter die Anlage in dieser Zeit ab, wird nichts eingespeist und nichts abgezogen.
+
+An der Börse gelten Viertelstundenpreise. Die Integration rechnet mit dem Mittel der Stunde, deshalb weicht das Ergebnis etwas von der Abrechnung ab.
 
 ## Rechnung
 
@@ -64,9 +107,11 @@ Fehlt in der Statistik eine Stunde, schreibt Home Assistant deren Energie der n�
 
 Kosten aus dem Energie-Dashboard nutzt die Integration nicht.
 
+Zum Preis der Entität kommen die Einträge aus „Dynamischer Tarif und Direktvermarktung“.
+
 Bei einem Sensor mit Langzeitstatistik (z. B. Tibber) zählt das Mittel der Stunde. Bei einer Entität ohne Statistik (z. B. `input_number`) gilt der letzte Wert der Stunde: Änderst du sie um 14:37 Uhr, rechnet die Integration ab 14 Uhr mit dem neuen Preis.
 
-Home Assistant hebt den Zustandsverlauf normalerweise nur 10 Tage auf. Deshalb merkt sich die Integration alle Preise der Entitäten.
+Home Assistant hebt den Zustandsverlauf normalerweise nur 10 Tage auf. Deshalb merkt sich die Integration alle Preise der Entitäten, ohne Aufschläge.
 
 Liefert eine Entität mehr als 200 ct/kWh, rechnet die Integration damit und zeigt unter Einstellungen → Reparaturen einen Hinweis.
 
@@ -85,6 +130,7 @@ Nicht berücksichtigt: Wartung, Versicherung, Degradation, Finanzierung.
 | Restbetrag | € bis zur Amortisation |
 | Voraussichtlich amortisiert am | Prognose, nach der Amortisation das tatsächliche Datum |
 | Ersparnis heute / diesen Monat / dieses Jahr | € |
+| Zuletzt genutzter Strompreis / zuletzt genutzte Einspeisevergütung | In ct/kWh, mit Steuer, Aufschlägen und Abzügen. Gilt für die letzte gerechnete Stunde (Attribut `stunde`), steht unter „Diagnose“ |
 | Neu berechnen (Button) | Liest alle Stunden neu aus der Statistik, die Preise bleiben (siehe „Funktionsweise“) |
 
 Attribute von „Ersparnis gesamt“:
@@ -95,6 +141,8 @@ Attribute von „Ersparnis gesamt“:
 | `preisquellen_stunden` | Zahl der Stunden je Preis und Formel, siehe nächste Tabelle |
 | `gemerkte_preise_stunden` | Stunden mit gemerktem Preis je Preisart |
 | `berechnung_laeuft` | `true`, solange die Historie noch gerechnet wird |
+
+Das Attribut `quelle` der beiden Preis-Sensoren nennt die Herkunft: `fixed`, `sensor`, `corrected` oder `before_feed_in`, Bedeutung wie in der nächsten Tabelle.
 
 | Schlüssel in `preisquellen_stunden` | Bedeutung |
 |---|---|
