@@ -182,6 +182,7 @@ Die letzten 3 Tage liest sie bei jeder neuen Stunde noch einmal, damit verspäte
 ### Wann du „Neu berechnen“ brauchst
 
 - Du hast dem Energie-Dashboard einen Zähler mit älteren Werten hinzugefügt, zum Beispiel den Hausverbrauch oder ein Balkonkraftwerk, und er soll auch für die Vergangenheit zählen.
+- Du hast im Energie-Dashboard einen falschen Zähler durch den richtigen ersetzt.
 - Werte sind mehr als 3 Tage verspätet angekommen oder du hast die Statistik in Home Assistant berichtigt.
 
 Ein gespeicherter Tag wird dabei nur ersetzt, wenn die Statistik jedes Zählers aus dem Energie-Dashboard vor ihm beginnt und bis zu seinem Ende reicht. Sonst bleibt der Tag, wie er war, etwa nach einem Zählertausch oder mit einer neuen Datenbank. Kurze Lücken stören nicht, zum Beispiel wenn ein Sensor nachts nicht verfügbar ist. Fehlen einem Zähler 24 Stunden oder mehr, bleiben die betroffenen Tage, wie sie waren. Hast du einen Zähler für weniger als 24 Stunden durch einen anderen ersetzt, fehlen dessen Werte nach „Neu berechnen“.
