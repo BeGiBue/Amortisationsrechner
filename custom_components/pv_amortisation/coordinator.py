@@ -686,7 +686,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                 # Auf einer Kopie abgleichen: Scheitert das Speichern, gilt der alte Stand
                 ledger = replace(ledger, hour_meters=dict(ledger.hour_meters))
                 changes = ledger.merge(
-                    [hours[ts] for ts in sorted(hours)], stored, _day, spans, self._first_ts
+                    [hours[ts] for ts in sorted(hours)], stored, _day, spans, self._first_ts, reread_all
                 )
                 assert ledger.until is not None
                 ledger.forget_rows_before(_day_start(self._reread_day(ledger.until)))

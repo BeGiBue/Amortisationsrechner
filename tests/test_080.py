@@ -268,6 +268,19 @@ async def test_swap_and_added_meter_at_once(ha, hass: HomeAssistant, freezer) ->
     assert [r.own for r in later] == pytest.approx([0.7] * len(later))
 
 
+async def test_corrected_meter_applies_to_all_days(ha, hass: HomeAssistant, freezer) -> None:
+    """Falscher PV-Sensor eingetragen und berichtigt: „Neu berechnen“ gilt für alle Tage."""
+    _noon(freezer)
+    start = await _recent(hass, hours=24 * 8)
+    _import(hass, "sensor.falsch", "kWh", "energy", start, 24 * 8 - 1, 2.0)
+    await async_wait_recording_done(hass)
+    await _dashboard(hass, "sensor.falsch")
+    entry = await _entry(hass)
+    await _dashboard(hass, "sensor.pv")
+    await _recalculate(hass, entry)
+    assert _total(hass) == pytest.approx((24 * 8 - 1) * PER_HOUR, abs=0.01)
+
+
 async def test_no_house_hint_for_new_system(ha, hass: HomeAssistant, freezer) -> None:
     """Der Netzzähler ist älter, PV und Hausverbrauch beginnen gemeinsam."""
     _noon(freezer)

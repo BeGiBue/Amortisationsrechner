@@ -64,6 +64,7 @@ class Ledger:
         day_of: Callable[[float], str],
         spans: dict[str, list[tuple[float, float]]] | None = None,
         first_stored: float | None = None,
+        reread_all: bool = False,
     ) -> Changes:
         """Gleicht einen Block ganzer Tage mit den gespeicherten Werten ab.
 
@@ -72,7 +73,8 @@ class Ledger:
         Bei älteren muss die Statistik jedes Zählers (`spans`: Teile ohne lange Lücke)
         vor dem Tag beginnen und bis zu seinem Ende reichen. Kurze Lücken stören
         nicht, ihre Energie steht in der nächsten Stunde.
-        Sonst bleibt der Tag stehen, und es kommen nur Stunden dazu, für die beim
+        Bei „Neu berechnen“ (`reread_all`) genügt das auch für die letzten Tage, damit
+        ein berichtigter Zähler überall gilt. Sonst bleibt der Tag stehen, und es kommen nur Stunden dazu, für die beim
         letzten Mal ein Zähler gefehlt hat.
         """
         changes = Changes()
@@ -88,14 +90,14 @@ class Ledger:
             old = old_by_day.get(day, {})
             if old and until is not None:
                 present = {int(h.start): h for h in hours}
-                if all(ts in self.hour_meters for ts in old):
-                    whole = all(
-                        ts in present and self._has_all(present[ts]) for ts in old
+                counted = all(ts in self.hour_meters for ts in old)
+                whole = all(ts in present for ts in old) and (
+                    (counted and all(self._has_all(present[ts]) for ts in old))
+                    or (
+                        (reread_all or not counted)
+                        and _spanned(spans, min(old), max(old), first_stored)
                     )
-                else:
-                    whole = all(ts in present for ts in old) and _spanned(
-                        spans, min(old), max(old), first_stored
-                    )
+                )
                 if not whole:
                     changes.kept_days += 1
                     hours = [h for h in hours if h.start >= until or self._gains(h)]
