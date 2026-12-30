@@ -19,7 +19,7 @@ from custom_components.pv_amortisation.labels import component_label
 
 from .test_060 import _menu, _next_hours, _recent, _set_options
 from .test_fix_051 import _since
-from .common import async_set_dashboard
+from .common import async_restart_with_files, async_set_dashboard, saved_prices
 from .test_integration import LEGACY, _import_mean, _value
 from .test_nacharbeit import _entry, _import, _total
 
@@ -164,7 +164,7 @@ async def test_components_in_total(ha, hass: HomeAssistant, freezer) -> None:
     assert price.attributes["unit_of_measurement"] == "ct/kWh"
     assert float(_value(hass, "last_price_export").state) == pytest.approx(6.0)
     # Gemerkt bleibt der Preis der Entität ohne Aufschläge
-    assert set(entry.runtime_data._prices["sensor.bezug"].values()) == {0.1}
+    assert set(saved_prices(entry, "sensor.bezug").values()) == {0.1}
     # Wiederholte Läufe und "Neu berechnen" rechnen nichts doppelt
     await _next_hours(hass, entry, freezer)
     await entry.runtime_data.async_recalculate()
@@ -232,11 +232,8 @@ async def test_fee_is_not_deducted_twice_without_energy_file(
     for i in range(1, 4):
         day = (first - timedelta(days=i)).isoformat()
         daily[day], fees[day] = 4.0, 1.0
-    coordinator._ledger_store._closed = True
-    await coordinator._ledger_store._store.async_remove()
     await coordinator._store.async_save(coordinator._state)
-    assert await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done(wait_background_tasks=True)
+    await async_restart_with_files(hass, entry)
     per_day = [pc.PriceComponents([fee]).fees(d, d)[d.isoformat()]
                for d in (first - timedelta(days=i) for i in range(1, 4))]
     assert _total(hass) == pytest.approx(before + 3 * 5.0 - sum(per_day), abs=0.01)
@@ -428,8 +425,7 @@ async def test_new_entity_asks_for_price_type(
 
     # Antwort nachträglich ändern
     result = await _open(hass, entry, "price_type")
-    other = "market" if answer == "final" else "final"
-    await _answer(hass, result, **{"import": other, "export": "market"})
+    await _answer(hass, result, **({} if answer == "final" else {"import": ["sensor.neu"]}))
     assert float(_value(hass, "last_price_import").state) == pytest.approx(36.9 - price)
 
 

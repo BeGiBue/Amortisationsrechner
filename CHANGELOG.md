@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.0
+
+Nach dem Update werden alle Stunden einmal neu bewertet. Bis dahin zeigen die Sensoren die alten Werte.
+
+- „Neu berechnen“ löscht keine alte Ersparnis mehr. Ein Tag wird nur ersetzt, wenn alle Zähler aus dem Energie-Dashboard für ihn noch Werte haben. Willst du ganz neu beginnen, entferne die Integration und richte sie neu ein.
+- Die Ersparnis je Stunde steht jetzt als Statistik `pv_amortisation:savings` in Home Assistant, auch für die Zeit vor der Installation. Karten können damit der Datumsauswahl des Energie-Dashboards folgen. Ein Beispiel steht in der README.
+- Mit einer Preis-Entität rechnet die Integration je Viertelstunde. Ein geänderter `input_number` gilt damit ab der Viertelstunde der Änderung. Das betrifft neue Stunden und höchstens die letzten 3 Tage, für ältere bleibt das Stundenmittel.
+- Der Beginn der Preis-Entität lässt sich für Strompreis und Vergütung getrennt einstellen. Dein bisheriges Datum gilt nach dem Update für beide.
+- Unter „Börsenpreis oder Endpreis?“ kannst du die Antwort auch für früher gewählte Entitäten ändern.
+- Die Integration braucht weniger Arbeitsspeicher. Energiewerte und gemerkte Preise liegen in einer Datenbankdatei und werden nur abschnittsweise geladen.
+
+Zurück zu 0.7.0 geht. Die alten Dateien bleiben dafür liegen, enthalten aber nur den Stand vor dem Update. Die Stunden seitdem liest 0.7.0 aus der Statistik von Home Assistant nach. Die neue Statistik bleibt dann stehen und wird nicht mehr fortgeschrieben.
+
 ## 0.7.0
 
 Börsenpreise für Bezug und Einspeisung. Nutzt du einen Festpreis oder liefert deine Preis-Entität schon den Endpreis, ändert sich für dich nichts.

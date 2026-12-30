@@ -20,6 +20,7 @@ from homeassistant.util import dt as dt_util
 from custom_components.pv_amortisation import calc
 from custom_components.pv_amortisation.energy_source import async_get_energy_stats
 
+from .common import async_restart_with_files, saved_prices
 from .test_integration import _import_mean, _value
 from .test_nacharbeit import PER_HOUR, _base, _entry, _total
 
@@ -125,7 +126,7 @@ async def test_unit_change_with_old_statistics(ha, hass: HomeAssistant, freezer)
     await async_wait_recording_done(hass)
     entry = await _entry(hass, price_import_entity="sensor.preis", price_from=_since())
     assert _total(hass) == pytest.approx(48 * (0.6 * 0.25 + 0.032), abs=0.01)
-    assert set(entry.runtime_data._prices["sensor.preis"].values()) == {0.25}
+    assert set(saved_prices(entry, "sensor.preis").values()) == {0.25}
 
 
 async def test_unit_change_within_history(ha, hass: HomeAssistant, freezer) -> None:
@@ -215,15 +216,13 @@ async def test_damaged_price_file_keeps_valid_entries(ha, hass: HomeAssistant) -
     start = await _base(hass, 48)
     entry = await _entry(hass, price_import_entity="input_number.weg", price_from=_since())
     good = str(int(start.timestamp()))
-    await entry.runtime_data._price_store._store.async_save(
-        {"import": {good: 0.2, "abc": 0.3, "3600": None}, "export": "kaputt"}
+    await async_restart_with_files(
+        hass, entry, prices={"import": {good: 0.2, "abc": 0.3, "3600": None}, "export": "kaputt"}
     )
-    entry.runtime_data._price_store._closed = True
-    assert await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done(wait_background_tasks=True)
     assert entry.state is ConfigEntryState.LOADED
-    assert entry.runtime_data._prices["input_number.weg"][good] == 0.2
-    assert "abc" not in entry.runtime_data._prices["input_number.weg"]
+    saved = saved_prices(entry, "input_number.weg")
+    assert saved[int(good)] == 0.2
+    assert 3600 not in saved
 
 
 def test_valid_state_from_050_is_accepted() -> None:

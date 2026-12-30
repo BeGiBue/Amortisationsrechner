@@ -107,6 +107,14 @@ Entscheider jeweils Projektinhaber, Status gültig, soweit nicht anders angegebe
 | #11 | Fertigen Preis anzeigen | Zwei Diagnose-Sensoren mit Strompreis und Vergütung der letzten gerechneten Stunde | Zustimmung des Inhabers vom 23.12.2026; Form als Sensor vom Agent gewählt | Zwei Entitäten mehr, Tippfehler fallen sofort auf |
 | #11 | Viertelstunden | Börsenpreise je Viertelstunde rechnen, in eigener Version 0.8.0 | Entscheidung vom 23.12.2026, Aufteilung mit Freigabe von 0.7.0 | Nur für neue Daten. Bis dahin gilt das Stundenmittel |
 | #11 | Speicherbedarf | Festplatte ist unkritisch, der Arbeitsspeicher soll klein bleiben | Vorgabe vom 23.12.2026 | Viertelstunden nur für die letzten Tage im Arbeitsspeicher halten |
+| #13 | Neu berechnen | Ein Tag wird nur ersetzt, wenn alle Zähler aus dem Energie-Dashboard für ihn noch Werte haben. Neu beginnen nur durch Entfernen und Neueinrichten. **Ersetzt** „Neu berechnen liest alles neu“ | Wunsch des Inhabers: kein Datenverlust | Freigabe von 0.8.0 am 30.12.2026 |
+| #13 | Ersparnis nach Datumsauswahl | Ersparnis je Stunde als eigene Statistik in Home Assistant, auch vor der Installation, bei Preisänderungen berichtigt | Wunsch des Inhabers, Karten an die Datumsauswahl des Energie-Dashboards zu koppeln | Freigabe von 0.8.0 am 30.12.2026 |
+| #13 | Beginn der Preis-Entitäten | Je ein Datum für Strompreis und Vergütung, das bisherige gilt für beide | Beide beginnen oft an verschiedenen Tagen | Freigabe von 0.8.0 am 30.12.2026 |
+| #13 | Börsenpreis oder Endpreis | Antwort auch für früher gewählte Entitäten änderbar | Bisher ging das nur für die aktuelle | Freigabe von 0.8.0 am 30.12.2026 |
+| #13 | Speicherung | Energiewerte und gemerkte Preise in einer SQLite-Datei statt in zwei JSON-Dateien. Die alten Dateien bleiben für den Rückweg liegen | Vom Agent gewählt, um die Vorgabe zum Arbeitsspeicher zu erfüllen | Etwa 1,5 statt über 20 MB Arbeitsspeicher bei 10 Jahren; Freigabe mit dem Zusammenführen offen |
+| #13 | Einzelheiten der Statistik | Kennung `pv_amortisation:savings`, ohne „Ersparnis vor Statistikbeginn“. Monatsgebühr in der ersten Stunde des Tages. Wird beim Entfernen der Integration gelöscht | Vom Agent gewählt | Freigabe mit dem Zusammenführen offen |
+| #13 | Viertelstunden, Einzelheiten | Nur mit Preis-Entität und nur, wenn die 5-Minuten-Werte aller Zähler zur Stunde passen, sonst Stundenwert. Festpreis und Wechsel der Entität gelten weiter ab der vollen Stunde | Vom Agent gewählt | Freigabe mit dem Zusammenführen offen |
+| #13 | Älteste Version von Home Assistant | 2024.12 bleibt, dort laufen jetzt auch die automatischen Tests | Alle Tests bestanden mit 2024.12.0 | – |
 
 ## Fortschreibung
 

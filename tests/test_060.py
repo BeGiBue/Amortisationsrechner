@@ -20,7 +20,7 @@ from custom_components.pv_amortisation.const import DOMAIN
 
 from custom_components.pv_amortisation.coordinator import PVAmortisationCoordinator
 
-from .common import async_set_dashboard
+from .common import async_restart_with_files, async_set_dashboard, saved_prices
 from .test_fix_051 import CT, EUR, _since
 from .test_integration import LEGACY, _import_mean, _value
 from .test_nacharbeit import PER_HOUR, _base, _entry, _import, _total
@@ -229,17 +229,14 @@ async def _downgrade(hass, entry, daily=None, prices=None) -> None:
     coordinator = entry.runtime_data
     state = coordinator._state
     coordinator._closed = True
-    for store in (coordinator._price_store, coordinator._ledger_store):
-        store._closed = True
-    await coordinator._ledger_store._store.async_remove()
-    await coordinator._price_store._store.async_save(prices or {"import": {}, "export": {}})
     await coordinator._store.async_save({
         "installed_at": state["installed_at"], "signature": "0.5.1", "complete": True,
         "processed_until": dt_util.utcnow().timestamp(), "source_counts": {},
         "daily": daily or state["daily"], "last_import_price": None, "last_export_price": None,
     })
-    assert await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done(wait_background_tasks=True)
+    await async_restart_with_files(
+        hass, entry, prices=prices or {"import": {}, "export": {}}
+    )
 
 
 async def test_update_from_051(ha, hass: HomeAssistant) -> None:
@@ -460,10 +457,10 @@ async def test_lost_database_and_replaced_meters_keep_savings(
         {"kind": "import", "start": "2020-01-01", "end": "2020-01-02", "price": 10}
     ])
     assert _total(hass) == pytest.approx(after)
-    # "Neu berechnen" liest dagegen nur, was die heutigen Zähler haben
+    # Auch "Neu berechnen" behält Tage, für die die heutigen Zähler keine Werte haben
     await entry.runtime_data.async_recalculate()
     await hass.async_block_till_done()
-    assert _total(hass) < before
+    assert _total(hass) == pytest.approx(after)
 
 
 async def _operation_then_new_meter(hass, freezer, hours, gap):
@@ -501,11 +498,6 @@ async def test_replaced_meter_after_days_of_operation(
 
 async def test_crash_after_replaced_meter(ha, hass: HomeAssistant, freezer) -> None:
     entry, before = await _operation_then_new_meter(hass, freezer, 20, 1)
-    # Absturz: Beim Entladen wird nichts mehr gesichert
-    entry.runtime_data._ledger_store._closed = True
-    entry.runtime_data._ledger_store._pending = False
-    entry.runtime_data._ledger_store._store._async_cleanup_delay_listener()
-    entry.runtime_data._ledger_store._store._async_cleanup_final_write_listener()
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     await _next_hours(hass, entry, freezer)
@@ -569,7 +561,7 @@ async def test_failed_valuation_is_repeated(ha, hass: HomeAssistant, freezer) ->
 
 
 async def test_new_price_is_saved_at_once(
-    ha, hass: HomeAssistant, hass_storage, freezer
+    ha, hass: HomeAssistant, freezer
 ) -> None:
     """Ein neuer Preis ohne Langzeitstatistik übersteht auch einen Absturz."""
     now = dt_util.utcnow()
@@ -579,18 +571,13 @@ async def test_new_price_is_saved_at_once(
     freezer.move_to(now)
     await async_wait_recording_done(hass)
     entry = await _entry(hass, price_import_entity=IN, price_from=_since())
-    key = f"{DOMAIN}.{entry.entry_id}.prices"
-    assert set(hass_storage[key]["data"]["import"].values()) == {0.2}
+    assert set(saved_prices(entry, IN).values()) == {0.2}
 
 
 async def test_damaged_energy_file_is_read_again(ha, hass: HomeAssistant) -> None:
     await _base(hass, 48)
     entry = await _entry(hass)
-    coordinator = entry.runtime_data
-    coordinator._ledger_store._closed = True
-    await coordinator._ledger_store._store.async_save({"hours": "kaputt"})
-    assert await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done(wait_background_tasks=True)
+    await async_restart_with_files(hass, entry, energy={"hours": "kaputt"})
     assert _total(hass) == pytest.approx(48 * PER_HOUR, abs=0.01)
 
 

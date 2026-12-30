@@ -11,7 +11,6 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 )
 
 from homeassistant.components.energy.data import async_get_manager
-from homeassistant.components.recorder.models import StatisticMeanType
 from homeassistant.components.recorder.statistics import async_import_statistics
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -19,7 +18,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.pv_amortisation.const import DOMAIN
 
-from .common import async_set_dashboard
+from .common import async_set_dashboard, statistics_metadata
 
 HOURS = 48
 # Pro Stunde: 1 kWh PV, 0,4 kWh Einspeisung, 0,5 kWh Bezug, Festpreis 0,30 €/kWh,
@@ -46,11 +45,7 @@ UNIFIED = {
 
 
 def _import_sum(hass, stat_id, unit, unit_class, per_hour, start):
-    meta = {
-        "mean_type": StatisticMeanType.NONE, "has_sum": True, "name": None,
-        "source": "recorder", "statistic_id": stat_id,
-        "unit_class": unit_class, "unit_of_measurement": unit,
-    }
+    meta = statistics_metadata(stat_id, unit, unit_class, mean=False)
     # Zeile 0 ist der Nullpunkt, danach HOURS Stunden mit je `per_hour`.
     rows = [
         {"start": start + timedelta(hours=i), "sum": per_hour * i, "state": per_hour * i}
@@ -60,11 +55,7 @@ def _import_sum(hass, stat_id, unit, unit_class, per_hour, start):
 
 
 def _import_mean(hass, stat_id, unit, value, start):
-    meta = {
-        "mean_type": StatisticMeanType.ARITHMETIC, "has_sum": False, "name": None,
-        "source": "recorder", "statistic_id": stat_id,
-        "unit_class": None, "unit_of_measurement": unit,
-    }
+    meta = statistics_metadata(stat_id, unit, None, mean=True)
     rows = [
         {"start": start + timedelta(hours=i), "mean": value, "min": value, "max": value}
         for i in range(HOURS + 1)

@@ -95,18 +95,18 @@ class PriceComponents:
             value = number
         return value
 
-    def import_price(self, price: float, local: datetime) -> float:
-        """Endpreis (€/kWh) aus dem Preis der Entität für die Stunde ab `local`."""
+    def import_price(self, price: float, local: datetime, minutes: int = 60) -> float:
+        """Endpreis (€/kWh) aus dem Preis der Entität für den Abschnitt ab `local`."""
         day = local.date().isoformat()
         surcharge = 0.0
         for start, end, months, time_from, time_to, value in self._surcharges:
             if start <= day <= end and (not months or local.month in months):
                 minute = local.hour * 60 + local.minute
-                surcharge += value * _share_of_hour(minute, time_from, time_to)
+                surcharge += value * _share(minute, minutes, time_from, time_to)
         return price * (1 + self._value(IMPORT_VAT, day) / 100) + surcharge / 100
 
-    def export_price(self, price: float, local: datetime) -> float:
-        """Erlös (€/kWh) aus dem Preis der Entität für die Stunde ab `local`."""
+    def export_price(self, price: float, local: datetime, minutes: int = 60) -> float:
+        """Erlös (€/kWh) aus dem Preis der Entität für den Abschnitt ab `local`."""
         day = local.date().isoformat()
         premium = self._premiums.get(day[:7], 0.0)
         return price + (premium - self._value(EXPORT_DEDUCTION, day)) / 100
@@ -132,13 +132,13 @@ def _minutes(value: str | None) -> int | None:
     return int(hour) * 60 + int(minute)
 
 
-def _share_of_hour(minute: int, time_from: int | None, time_to: int | None) -> float:
-    """Anteil der Stunde ab `minute`, der im Zeitfenster liegt (auch über Mitternacht)."""
+def _share(minute: int, length: int, time_from: int | None, time_to: int | None) -> float:
+    """Anteil des Abschnitts, der im Zeitfenster liegt (auch über Mitternacht)."""
     if time_from is None or time_to is None or time_from == time_to:
         return 1.0
     end = time_to if time_to > time_from else time_to + DAY_MINUTES
     overlap = sum(
-        max(0, min(minute + 60, end + shift) - max(minute, time_from + shift))
+        max(0, min(minute + length, end + shift) - max(minute, time_from + shift))
         for shift in (-DAY_MINUTES, 0, DAY_MINUTES)
     )
-    return overlap / 60
+    return overlap / length

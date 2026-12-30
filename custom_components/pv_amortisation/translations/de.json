@@ -11,8 +11,9 @@
           "price_import": "Strompreis (Festpreis)",
           "price_export": "Einspeisevergütung (Festpreis)",
           "price_import_entity": "Strompreis-Entität (optional)",
+          "price_from": "Strompreis-Entität gilt ab",
           "price_export_entity": "Einspeisevergütungs-Entität (optional)",
-          "price_from": "Eigene Preise gelten ab",
+          "price_export_from": "Vergütungs-Entität gilt ab",
           "feed_in_from": "Einspeisevergütung ab"
         },
         "data_description": {
@@ -21,9 +22,10 @@
           "start_savings": "Ersparnis aus der Zeit, bevor Home Assistant Daten hatte (z. B. aus der Wechselrichter-App).",
           "price_import": "In ct/kWh, größer als 0. Gilt für Stunden, für die keine Preis-Entität gewählt war oder die Entität noch nie einen Wert hatte. Ein neuer Betrag gilt ab der Stunde, in der du ihn speicherst. Ältere Stunden behalten ihren Preis.",
           "price_export": "In ct/kWh, 0 erlaubt (keine Vergütung). Regeln wie beim Strompreis.",
-          "price_import_entity": "Sensor, input_number oder number. Hat Vorrang vor dem Festpreis. Ein neuer Wert gilt ab der Stunde seiner Änderung. Wählst du eine andere Entität, gilt sie ab jetzt. Soll sie ab einem anderen Tag gelten, ändere zugleich „Eigene Preise gelten ab“. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh. Liefert die Entität nur den Börsenpreis, ergänze Steuer und Aufschläge unter Konfigurieren → „Börsenpreis“.",
-          "price_export_entity": "Wie bei der Strompreis-Entität. Für Direktvermarktung: Entität mit dem Börsenpreis wählen und bei „Eigene Preise gelten ab“ den ersten Tag der Direktvermarktung eintragen. Prämie und Gebühren trägst du danach unter Konfigurieren → „Börsenpreis“ ein.",
+          "price_import_entity": "Sensor, input_number oder number. Hat Vorrang vor dem Festpreis. Ein neuer Wert gilt ab der Viertelstunde seiner Änderung. Wählst du eine andere Entität, gilt sie ab jetzt. Soll sie ab einem anderen Tag gelten, ändere zugleich „Strompreis-Entität gilt ab“. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh. Liefert die Entität nur den Börsenpreis, ergänze Steuer und Aufschläge unter Konfigurieren → „Börsenpreis“.",
           "price_from": "Ab diesem Tag gilt die gewählte Preis-Entität. Wählst du zugleich eine andere Entität, gilt davor weiter die alte. Hat sich nur der Preis derselben Entität geändert, lass das Datum stehen, sonst gilt davor der Festpreis. Leer = ab Installation der Integration, bei einer später gewählten Entität ab ihrer Auswahl. Löschst du ein Datum, behalten alte Stunden ihren Preis. Falsche Entität gewählt? In der README steht unter „Tarif wechseln“, wie du das berichtigst.",
+          "price_export_entity": "Wie bei der Strompreis-Entität. Für Direktvermarktung: Entität mit dem Börsenpreis wählen und bei „Vergütungs-Entität gilt ab“ den ersten Tag der Direktvermarktung eintragen. Prämie und Gebühren trägst du danach unter Konfigurieren → „Börsenpreis“ ein.",
+          "price_export_from": "Wie bei der Strompreis-Entität, nur für die Vergütung.",
           "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung."
         }
       }
@@ -39,7 +41,7 @@
     "step": {
       "init": {
         "title": "PV Amortisation",
-        "description": "Ist ein alter Preis falsch, trage den richtigen für den Zeitraum ein. Der Knopf „Neu berechnen“ hilft dabei nicht. Er liest alle Zählerwerte neu ein, und nach einem Zählertausch oder mit neuer Datenbank geht dabei alte Ersparnis verloren.",
+        "description": "Ist ein alter Preis falsch, trage den richtigen für den Zeitraum ein. Der Knopf „Neu berechnen“ hilft dabei nicht, er liest nur die Zählerwerte neu ein.",
         "menu_options": {
           "settings": "Einstellungen ändern",
           "add_correction": "Preis für einen Zeitraum eintragen",
@@ -56,8 +58,9 @@
           "price_import": "Strompreis (Festpreis)",
           "price_export": "Einspeisevergütung (Festpreis)",
           "price_import_entity": "Strompreis-Entität (optional)",
+          "price_from": "Strompreis-Entität gilt ab",
           "price_export_entity": "Einspeisevergütungs-Entität (optional)",
-          "price_from": "Eigene Preise gelten ab",
+          "price_export_from": "Vergütungs-Entität gilt ab",
           "feed_in_from": "Einspeisevergütung ab"
         },
         "data_description": {
@@ -66,9 +69,10 @@
           "start_savings": "Ersparnis aus der Zeit, bevor Home Assistant Daten hatte (z. B. aus der Wechselrichter-App).",
           "price_import": "In ct/kWh, größer als 0. Gilt für Stunden, für die keine Preis-Entität gewählt war oder die Entität noch nie einen Wert hatte. Ein neuer Betrag gilt ab der Stunde, in der du ihn speicherst. Ältere Stunden behalten ihren Preis.",
           "price_export": "In ct/kWh, 0 erlaubt (keine Vergütung). Regeln wie beim Strompreis.",
-          "price_import_entity": "Sensor, input_number oder number. Hat Vorrang vor dem Festpreis. Ein neuer Wert gilt ab der Stunde seiner Änderung. Wählst du eine andere Entität, gilt sie ab jetzt. Soll sie ab einem anderen Tag gelten, ändere zugleich „Eigene Preise gelten ab“. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh. Liefert die Entität nur den Börsenpreis, ergänze Steuer und Aufschläge unter Konfigurieren → „Börsenpreis“.",
-          "price_export_entity": "Wie bei der Strompreis-Entität. Für Direktvermarktung: Entität mit dem Börsenpreis wählen und bei „Eigene Preise gelten ab“ den ersten Tag der Direktvermarktung eintragen. Prämie und Gebühren trägst du danach unter Konfigurieren → „Börsenpreis“ ein.",
+          "price_import_entity": "Sensor, input_number oder number. Hat Vorrang vor dem Festpreis. Ein neuer Wert gilt ab der Viertelstunde seiner Änderung. Wählst du eine andere Entität, gilt sie ab jetzt. Soll sie ab einem anderen Tag gelten, ändere zugleich „Strompreis-Entität gilt ab“. Einheit €/kWh, ct/kWh oder €/MWh; ohne Einheit gelten Werte ab 1 als ct/kWh. Liefert die Entität nur den Börsenpreis, ergänze Steuer und Aufschläge unter Konfigurieren → „Börsenpreis“.",
           "price_from": "Ab diesem Tag gilt die gewählte Preis-Entität. Wählst du zugleich eine andere Entität, gilt davor weiter die alte. Hat sich nur der Preis derselben Entität geändert, lass das Datum stehen, sonst gilt davor der Festpreis. Leer = ab Installation der Integration, bei einer später gewählten Entität ab ihrer Auswahl. Löschst du ein Datum, behalten alte Stunden ihren Preis. Falsche Entität gewählt? In der README steht unter „Tarif wechseln“, wie du das berichtigst.",
+          "price_export_entity": "Wie bei der Strompreis-Entität. Für Direktvermarktung: Entität mit dem Börsenpreis wählen und bei „Vergütungs-Entität gilt ab“ den ersten Tag der Direktvermarktung eintragen. Prämie und Gebühren trägst du danach unter Konfigurieren → „Börsenpreis“ ein.",
+          "price_export_from": "Wie bei der Strompreis-Entität, nur für die Vergütung.",
           "feed_in_from": "Vor diesem Tag wird Einspeisung mit 0 bewertet, egal was Entität oder Festpreis sagen (z. B. bis zur Anmeldung beim Netzbetreiber). Leer = immer Vergütung."
         },
         "description": "Alle Energiewerte kommen aus dem Energie-Dashboard: PV-Anlagen, Batterie, Netzbezug, Einspeisung und, falls eingetragen, Hausverbrauch (ab Home Assistant 2026.11). Der Hausverbrauch-Zähler soll den gesamten Verbrauch im Haus in kWh zählen, ohne das Laden der Batterie. Im Dashboard muss mindestens eine PV-Anlage stehen. Preise kommen nicht aus dem Dashboard."
@@ -218,10 +222,10 @@
       },
       "price_type": {
         "title": "Börsenpreis oder Endpreis?",
-        "description": "Mehrwertsteuer, Aufschläge, Marktprämie und Abzug kommen nur bei Entitäten dazu, die den Börsenpreis liefern. Eine geänderte Antwort gilt auch für alle vergangenen Stunden mit dieser Entität.",
+        "description": "Wähle alle Entitäten aus, die schon den Endpreis liefern. Bei ihnen kommen Mehrwertsteuer, Aufschläge, Marktprämie und Abzug nicht dazu, bei allen anderen schon. Eine Änderung gilt auch für alle vergangenen Stunden mit der Entität.",
         "data": {
-          "import": "Strompreis-Entität",
-          "export": "Vergütungs-Entität"
+          "import": "Strompreis: liefern den Endpreis",
+          "export": "Einspeisevergütung: liefern den Endpreis"
         }
       }
     },
