@@ -684,7 +684,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             if hours:
                 stored = await self._async_db(self._db.energy, cursor, chunk_end)
                 # Auf einer Kopie abgleichen: Scheitert das Speichern, gilt der alte Stand
-                ledger = replace(ledger, hour_rows=dict(ledger.hour_rows))
+                ledger = replace(ledger, hour_meters=dict(ledger.hour_meters))
                 changes = ledger.merge(
                     [hours[ts] for ts in sorted(hours)], stored, _day, spans, self._first_ts
                 )
@@ -728,7 +728,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             return None
         if not self._reread_all:
             stored = await self._async_db(self._db.energy, start, until)
-            if all(_floor_hour(row.ts) in self._ledger.hour_rows for row in stored):
+            if all(_floor_hour(row.ts) in self._ledger.hour_meters for row in stored):
                 return None
         spans: dict[str, list[tuple[float, float]]] = {m: [] for m in stats.energy_ids}
         cursor = start - MAX_GAP - HOUR  # auch sehen, ob ein Zähler schon vorher lief
@@ -1083,7 +1083,6 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             for sid in ids:
                 for ts, value in _series(energy.get(sid, []), "change").items():
                     h = hours.setdefault(ts, HourData(start=ts))
-                    h.rows[role] = h.rows.get(role, 0) + 1
                     h.meters.add(sid)
                     if role == "home":
                         house[ts] = value

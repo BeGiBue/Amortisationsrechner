@@ -32,8 +32,6 @@ class HourData:
     # Vom Nutzer für einen Zeitraum eingetragene Preise, Vorrang vor allem anderen
     corrected_import_price: float | None = None
     corrected_export_price: float | None = None
-    # Zählerart -> Zahl der Statistik-Zeilen dieser Stunde
-    rows: dict[str, int] = field(default_factory=dict)
     # Zähler mit Statistik-Zeile in dieser Stunde
     meters: set[str] = field(default_factory=set)
     # Eigenverbrauch und Einspeisung je Viertelstunde, falls bekannt

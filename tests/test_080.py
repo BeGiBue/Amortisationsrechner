@@ -246,6 +246,28 @@ async def test_one_of_two_meters_swapped_yesterday(ha, hass: HomeAssistant, free
     assert [r.own for r in rows if r.ts != change.timestamp()] == pytest.approx([0.7] * 23)
 
 
+async def test_swap_and_added_meter_at_once(ha, hass: HomeAssistant, freezer) -> None:
+    """Neuer Wechselrichter und Balkonkraftwerk am selben Tag eingetragen."""
+    _noon(freezer)
+    today = dt_util.as_utc(dt_util.start_of_local_day())
+    start, change = today - timedelta(days=3), today - timedelta(hours=13)
+    for meter, first, hours, per_hour in (
+        ("grid_in", start, 100, 0.5), ("grid_out", start, 100, 0.4), ("balkon", start, 100, 0.1),
+        ("pv", start, 58, 1.0), ("pv2", change, 40, 1.0),
+    ):
+        _import(hass, f"sensor.{meter}", "kWh", "energy", first, hours, per_hour)
+    await async_wait_recording_done(hass)
+    await _dashboard(hass, "sensor.pv")
+    entry = await _entry(hass)
+    db = entry.runtime_data._db
+    before = db.energy(0, change.timestamp())
+    await _dashboard(hass, "sensor.pv2", "sensor.balkon")
+    await _next_hours(hass, entry, freezer)
+    assert db.energy(0, change.timestamp()) == before
+    later = db.energy(change.timestamp() + 3600, today.timestamp())
+    assert [r.own for r in later] == pytest.approx([0.7] * len(later))
+
+
 async def test_no_house_hint_for_new_system(ha, hass: HomeAssistant, freezer) -> None:
     """Der Netzzähler ist älter, PV und Hausverbrauch beginnen gemeinsam."""
     _noon(freezer)

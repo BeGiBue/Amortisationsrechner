@@ -46,8 +46,8 @@ class Changes:
 class Ledger:
     until: float | None = None  # Ende der letzten gelesenen Stunde
     complete: bool = False  # Historie einmal vollständig gelesen
-    # Stunde -> Zählerart -> Zahl der Statistik-Zeilen, nur für die letzten Tage
-    hour_rows: dict[int, dict[str, int]] = field(default_factory=dict)
+    # Stunde -> Zähler mit Statistik beim letzten Lesen, nur für die letzten Tage
+    hour_meters: dict[int, list[str]] = field(default_factory=dict)
     # Zähler beim vollständigen Einlesen, um einen späteren Tausch zu erkennen
     meters: dict[str, list[str]] = field(default_factory=dict)
     # Tageswerte, für die es keine vollständigen Energiewerte mehr gibt
@@ -68,7 +68,7 @@ class Ledger:
         """Gleicht einen Block ganzer Tage mit den gespeicherten Werten ab.
 
         Ein schon gelesener Tag wird nur ersetzt, wenn dafür keine Werte fehlen.
-        Bei den letzten Tagen ist je Stunde bekannt, welche Zählerarten Werte hatten.
+        Bei den letzten Tagen ist je Stunde bekannt, welche Zähler Werte hatten.
         Bei älteren muss die Statistik jedes Zählers (`spans`: Teile ohne lange Lücke)
         vor dem Tag beginnen und bis zu seinem Ende reichen. Kurze Lücken stören
         nicht, ihre Energie steht in der nächsten Stunde.
@@ -88,7 +88,7 @@ class Ledger:
             old = old_by_day.get(day, {})
             if old and until is not None:
                 present = {int(h.start): h for h in hours}
-                if all(ts in self.hour_rows for ts in old):
+                if all(ts in self.hour_meters for ts in old):
                     whole = all(
                         ts in present and self._has_all(present[ts]) for ts in old
                     )
@@ -101,22 +101,18 @@ class Ledger:
                     hours = [h for h in hours if h.start >= until or self._gains(h)]
             for h in hours:
                 self._write_hour(h, old.get(int(h.start), []), changes)
-                self.hour_rows[int(h.start)] = dict(h.rows)
+                self.hour_meters[int(h.start)] = sorted(h.meters)
                 self.until = max(self.until or 0, h.start + HOUR)
         return changes
 
     def _has_all(self, h: HourData) -> bool:
-        """Keine Zählerart hat in dieser Stunde weniger Werte als beim letzten Mal."""
-        return all(h.rows.get(role, 0) >= n for role, n in self.hour_rows[int(h.start)].items())
+        """Alle Zähler vom letzten Mal haben in dieser Stunde wieder Werte."""
+        return h.meters >= set(self.hour_meters[int(h.start)])
 
     def _gains(self, h: HourData) -> bool:
-        """Nichts fehlt, und ein Zähler ohne Werte hat jetzt welche."""
-        known = self.hour_rows.get(int(h.start))
-        return (
-            known is not None
-            and self._has_all(h)
-            and any(n > known.get(role, 0) for role, n in h.rows.items())
-        )
+        """Nichts fehlt, und ein weiterer Zähler hat jetzt Werte."""
+        known = self.hour_meters.get(int(h.start))
+        return known is not None and h.meters > set(known)
 
     @staticmethod
     def _write_hour(h: HourData, old: list[EnergyRow], changes: Changes) -> None:
@@ -133,7 +129,7 @@ class Ledger:
         changes.rows.extend(new)
 
     def forget_rows_before(self, start: float) -> None:
-        self.hour_rows = {ts: rows for ts, rows in self.hour_rows.items() if ts >= start}
+        self.hour_meters = {ts: m for ts, m in self.hour_meters.items() if ts >= start}
 
     def compare_legacy(self, daily: dict[str, float]) -> None:
         """Tageswerte verwerfen, die sich aus den Energiewerten genauso ergeben."""
@@ -155,7 +151,7 @@ class Ledger:
         """Gespeicherter Stand, ungültige Teile bleiben leer."""
         if not isinstance(stored, dict):
             return cls()
-        hour_rows = stored.get("hour_rows")
+        hour_meters = stored.get("hour_meters")
         last = stored.get("legacy_last")
         meters = stored.get("meters")
         legacy = stored.get("legacy_daily")
@@ -163,12 +159,12 @@ class Ledger:
         return cls(
             until=until if is_timestamp(until) else None,
             complete=stored.get("complete") is True,
-            hour_rows={
-                int(ts): rows
-                for ts, rows in (hour_rows.items() if isinstance(hour_rows, dict) else ())
+            hour_meters={
+                int(ts): known
+                for ts, known in (hour_meters.items() if isinstance(hour_meters, dict) else ())
                 if is_hour_key(ts)
-                and isinstance(rows, dict)
-                and all(is_number(n) for n in rows.values())
+                and isinstance(known, list)
+                and all(isinstance(meter, str) for meter in known)
             },
             meters=meters if isinstance(meters, dict) else {},
             legacy_daily={
