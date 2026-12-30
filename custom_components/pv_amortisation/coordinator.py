@@ -16,6 +16,7 @@ from typing import Any
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.history import get_significant_states
 from homeassistant.components.recorder.statistics import (
+    get_last_statistics,
     get_metadata,
     statistics_during_period,
 )
@@ -176,6 +177,21 @@ def _load_price_steps(
     return times, prices
 
 
+def _continue_steps(
+    known: dict[str, list[list[Any]]], newer: dict[str, list[list[Any]]], left: float
+) -> dict[str, list[list[Any]]]:
+    """Zeitachsen um die Änderungen ergänzen, die eine ältere Version seitdem kennt."""
+    result = {}
+    for kind, steps in known.items():
+        for ts, value in newer[kind]:
+            if ts >= max(left, steps[-1][0] if steps else 0) and (
+                not steps or steps[-1][1] != value
+            ):
+                steps = set_step(steps, ts, value)
+        result[kind] = steps
+    return result
+
+
 def _series(rows: list[dict[str, Any]], key: str) -> dict[float, float]:
     """Statistik-Zeilen als Stundenbeginn -> Wert, ohne ungültige Zahlen."""
     return {
@@ -255,55 +271,104 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         """Gespeicherten Stand laden, ohne zu rechnen (schneller Setup)."""
         async with self._lock:
             await self._async_load()
-            assert self._state is not None
             try:
-                intact = await self._async_db(self._db.open)
+                await self._async_open_database()
             except (OSError, sqlite3.Error) as err:
+                await self._async_db(self._db.close)
                 raise ConfigEntryNotReady(
-                    f"Datenbank mit den Energiewerten lässt sich nicht öffnen: {err}"
+                    f"Datenbank mit den Energiewerten lässt sich nicht nutzen: {err}"
                 ) from err
-            if not intact:
-                LOGGER.warning(
-                    "Datenbank mit den Energiewerten war beschädigt und wurde beiseitegelegt, "
-                    "die Werte werden neu gelesen"
-                )
-            ledger = await self._async_db(self._db.meta, "ledger")
-            prices = await self._async_db(self._db.meta, "prices")
-            if ledger is None:
-                await self._async_import_old_files()
-            else:
-                self._ledger = Ledger.from_dict(ledger)
-                self._load_price_settings(prices)
-            await self._async_load_range()
-            if self._sync_price_settings():
-                await self._async_db_write(meta={"prices": self._price_settings()})
         self.async_set_updated_data(self._summary())
 
-    async def _async_import_old_files(self) -> None:
-        """Update: Dateien bis 0.7 übernehmen. Sie bleiben liegen, falls man zurückgeht."""
-        assert self._state is not None
-        key = f"{DOMAIN}.{self.config_entry.entry_id}"
-        energy = await Store(self.hass, STORAGE_VERSION, f"{key}.energy").async_load()
-        rows = rows_from_json(energy)
-        self._ledger = Ledger.from_dict(energy)
-        if rows:
-            self._ledger.until = max(row.ts for row in rows) + HOUR
+    async def _async_open_database(self) -> None:
+        if not await self._async_db(self._db.open):
+            LOGGER.warning(
+                "Datenbank mit den Energiewerten war beschädigt und wurde beiseitegelegt, "
+                "die Werte werden neu gelesen"
+            )
+        ledger = await self._async_db(self._db.meta, "ledger")
+        if ledger is None:
+            await self._async_import_old_files()
         else:
-            self._ledger = Ledger()
-            # Tage behalten, für die es keine Statistik mehr gibt (ohne die Gebühr,
-            # sie wird beim Bewerten erneut abgezogen)
+            self._ledger = Ledger.from_dict(ledger)
+            self._load_price_settings(await self._async_db(self._db.meta, "prices"))
+            if self._other_version_ran():
+                await self._async_import_newer_files()
+        await self._async_load_range()
+        if self._sync_price_settings():
+            await self._async_db_write(meta={"prices": self._price_settings()})
+
+    async def _async_old_file(self, suffix: str) -> Any:
+        key = f"{DOMAIN}.{self.config_entry.entry_id}.{suffix}"
+        return await Store(self.hass, STORAGE_VERSION, key).async_load()
+
+    async def _async_import_old_files(self) -> None:
+        """Leere Datenbank: Dateien bis 0.7 und die Tageswerte übernehmen.
+
+        Die Dateien bleiben liegen, falls man zurückgeht.
+        """
+        assert self._state is not None
+        energy = await self._async_old_file("energy")
+        rows = rows_from_json(energy)
+        self._ledger = Ledger.from_dict(energy) if rows else Ledger()
+        until = max(row.ts for row in rows) + HOUR if rows else 0
+        valued = self._state.get("valued_until")
+        if valued is None or valued > until:
+            # Nach dem Update von 0.5 oder dem Verlust der Datenbank: Tageswerte
+            # behalten, für die Energiewerte fehlen (ohne die Gebühr, sie wird beim
+            # Bewerten erneut abgezogen)
             fees = self._state.get("fees", {})
-            self._ledger.legacy_daily = {
+            self._ledger.legacy_daily |= {
                 day: value + fees.get(day, 0.0) for day, value in self._state["daily"].items()
             }
-        stored = await Store(self.hass, STORAGE_VERSION, f"{key}.prices").async_load()
+            if valued is not None:
+                self._ledger.legacy_last = _day(valued - HOUR)
+                self._ledger.legacy_open = True
+        stored = await self._async_old_file("prices")
         prices = self._load_prices(stored) if isinstance(stored, dict) else {}
         self._state["signature"] = ""  # alles neu bewerten und Preise merken
+        self._state["statistics"] = None  # und die Statistik vollständig schreiben
         await self._async_db_write(
             rows=rows,
             prices=prices,
             meta={"ledger": self._ledger.to_dict(), "prices": self._price_settings()},
         )
+
+    def _other_version_ran(self) -> bool:
+        """Hat seit dem letzten Lauf 0.6 oder 0.7 gerechnet?"""
+        assert self._state is not None
+        stand = self._state.get("stand")
+        signature = self._state["signature"]
+        return stand is not None and (
+            stand[1] != self._state.get("valued_until")
+            or (signature != "" and signature != stand[0])
+        )
+
+    async def _async_import_newer_files(self) -> None:
+        """Nach der Rückkehr von einer älteren Version: ergänzen, was sie gelesen hat."""
+        assert self._state is not None
+        left = self._state["stand"][1]
+        fixed, entities = self._fixed_steps, self._entity_steps
+        units, price_from = self._units, self._known_price_from
+        rows = rows_from_json(await self._async_old_file("energy"))
+        stored = await self._async_old_file("prices")
+        prices: dict[str, dict[int, float]] = {}
+        if isinstance(stored, dict):
+            self._fixed_steps = {kind: [] for kind in PRICE_KINDS}
+            self._entity_steps = {kind: [] for kind in PRICE_KINDS}
+            prices = self._load_prices(stored)
+            self._fixed_steps = _continue_steps(fixed, self._fixed_steps, left)
+            self._entity_steps = _continue_steps(entities, self._entity_steps, left)
+            self._units = {**units, **self._units}
+            self._known_price_from = price_from
+        self._state["signature"] = ""
+        self._state["statistics"] = None  # die alte Version schreibt sie nicht fort
+        await self._async_db_write(
+            rows=rows, prices=prices, meta={"prices": self._price_settings()}, only_missing=True
+        )
+        # Erst danach merken, sonst fehlen die Werte nach einem Fehler
+        self._state["stand"] = ["", self._state.get("valued_until")]
+        await self._async_save_state()
 
     async def _async_db(self, function, *args: Any) -> Any:
         return await self.hass.async_add_executor_job(function, *args)
@@ -517,6 +582,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             assert self._state is not None
             self._reread_all = True
             self._state["signature"] = ""  # danach alles neu bewerten
+            self._state.pop("firsts", None)  # Statistik kann jetzt früher beginnen
             await self._async_save_state()
         await self.async_refresh()
 
@@ -584,6 +650,8 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                 LOGGER.debug("Noch keine PV-Statistik vorhanden")
                 self._reread_all = False  # nichts zu lesen, alten Stand behalten
                 return None
+            # Ganze Tage lesen, sonst fällt nicht auf, dass ein Zähler mittags beginnt
+            start = _day_start(_local_time(start).date())
             if ledger.until is None:
                 ledger.meters = stats.meters
         else:
@@ -594,6 +662,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             await self._async_cached_first("house", {stats.home}) if stats.home else None
         )
         LOGGER.debug("Lese Statistik von %s bis %s", _local_time(start), _local_time(end))
+        spans = await self._async_spans(stats, start) if start < end else None
         first_day = _local_time(start).date()
         until, kept_days = ledger.until, 0
         changed = False
@@ -607,12 +676,12 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             if hours:
                 stored = await self._async_db(self._db.energy, cursor, chunk_end)
                 # Auf einer Kopie abgleichen: Scheitert das Speichern, gilt der alte Stand
-                ledger = replace(ledger, day_rows=dict(ledger.day_rows))
+                ledger = replace(ledger, hour_rows=dict(ledger.hour_rows))
                 changes = ledger.merge(
-                    [hours[ts] for ts in sorted(hours)], stored, _day, stats.energy_ids
+                    [hours[ts] for ts in sorted(hours)], stored, _day, spans, self._first_ts
                 )
                 assert ledger.until is not None
-                ledger.forget_rows_before(self._reread_day(ledger.until).isoformat())
+                ledger.forget_rows_before(_day_start(self._reread_day(ledger.until)))
                 kept_days += changes.kept_days
                 if changes.rows or changes.delete or ledger.until != until:
                     changed, until = True, ledger.until
@@ -641,6 +710,27 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             found = await self._async_db(self._db.energy_range)
             self._first_ts = found[0] if found else None
         return first_day if changed else None
+
+    async def _async_spans(
+        self, stats: EnergyStats, start: float
+    ) -> dict[str, tuple[float, float] | None] | None:
+        """Erste und letzte Statistik-Stunde je Zähler, falls zum Abgleich nötig."""
+        until = self._ledger.until
+        if until is None:
+            return None
+        if not self._reread_all:
+            stored = await self._async_db(self._db.energy, start, until)
+            if all(_floor_hour(row.ts) in self._ledger.hour_rows for row in stored):
+                return None
+        spans: dict[str, tuple[float, float] | None] = {}
+        for meter in stats.energy_ids:
+            first = await self._async_first_hour({meter})
+            last = await get_instance(self.hass).async_add_executor_job(
+                get_last_statistics, self.hass, 1, meter, False, {"sum"}
+            )
+            rows = last.get(meter)
+            spans[meter] = (first, _ts(rows[0]["start"])) if rows and first is not None else None
+        return spans
 
     @staticmethod
     def _reread_day(until: float) -> date:
@@ -691,11 +781,13 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             block = [row.to_data() for row in stored]
             await self._async_add_prices(block, statistic_units, cfg, high_prices, components)
             for h in block:
-                day = _day(h.start)
+                # Tag der Stunde: In Zeitzonen mit halben Stunden beginnt der Ortstag
+                # mitten in ihr, sie zählt dort ganz zum Vortag
+                hour = _floor_hour(h.start)
+                day = _day(hour)
                 pstate = PriceState(day_counts.setdefault(day, {}))
                 value = hour_savings(h, cfg, pstate)
                 daily[day] = daily.get(day, 0.0) + value
-                hour = _floor_hour(h.start)
                 if times and times[-1] == hour:
                     savings[-1] += value
                 else:
@@ -705,21 +797,21 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             await asyncio.sleep(0)  # andere Aufgaben zwischendurch dranlassen
         if self._first_ts is not None:
             first_known = _day(self._first_ts)
-            legacy = {
-                day: value
-                for day, value in self._ledger.legacy_daily.items()
-                if day <= first_known and (not commissioning or day >= _day(commissioning))
-            }
-            # Beginnt die Statistik später als früher, ist ihr erster Tag unvollständig
-            if any(day < first_known for day in legacy):
-                revalued = first_day.isoformat() if first_day else ""
-                daily.update(
-                    {
-                        d: v
-                        for d, v in legacy.items()
-                        if d >= revalued and (d < first_known or v > daily.get(d, 0.0))
-                    }
-                )
+            revalued = first_day.isoformat() if first_day else ""
+            legacy_last = self._ledger.legacy_last
+            if self._ledger.legacy_open and first_day is None:
+                self._ledger.compare_legacy(daily)
+                await self._async_db_write(meta={"ledger": self._ledger.to_dict()})
+            legacy = self._ledger.legacy_daily
+            if legacy_last is None and not any(day < first_known for day in legacy):
+                legacy = {}  # Update von 0.5, die Statistik ist noch vollständig
+            for day, value in legacy.items():
+                if day < revalued or (commissioning and day < _day(commissioning)):
+                    continue
+                # Der letzte bzw. erste Tag kann unvollständig sein, dort gilt der höhere
+                edge = legacy_last or first_known
+                if day < edge or (day == edge and value > daily.get(day, 0.0)):
+                    daily[day] = value
         fees: dict[str, float] = {}
         if first_day is not None:
             key = first_day.isoformat()
@@ -749,6 +841,8 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             signature=signature,
             valued_until=self._ledger.until,
             value_from=None,
+            # Ältere Versionen ändern das nicht. So fällt auf, wenn eine gerechnet hat.
+            stand=[signature, self._ledger.until],
         )
         self._price_hours = await self._async_db(self._db.price_hours)
 

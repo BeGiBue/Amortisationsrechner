@@ -329,6 +329,11 @@ def is_valid_state(stored: Any) -> bool:
         isinstance(statistics, dict) and is_number(statistics.get("sum"))
     ):
         return False
+    stand = stored.get("stand")
+    if stand is not None and not (
+        isinstance(stand, list) and len(stand) == 2 and is_timestamp(stand[1])
+    ):
+        return False
     counts = stored.get("source_counts")
     if not isinstance(counts, dict) or not all(is_number(v) for v in counts.values()):
         return False

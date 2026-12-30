@@ -65,7 +65,7 @@ Die Einträge gelten nur für Stunden, in denen eine Preis-Entität den Börsenp
 
 Beispiel: Der Börsenpreis ist 10 ct, die Mehrwertsteuer 19 %, die Aufschläge zusammen 15 ct. Selbst genutzter Strom spart dann 10 × 1,19 + 15 = 26,9 ct/kWh.
 
-Ob alles stimmt, siehst du an „Zuletzt genutzter Strompreis“ und „Zuletzt genutzte Einspeisevergütung“. Dort steht der fertige Preis der letzten gerechneten Stunde.
+Ob alles stimmt, siehst du an „Zuletzt genutzter Strompreis“ und „Zuletzt genutzte Einspeisevergütung“. Dort steht der fertige Preis der letzten gerechneten Viertelstunde.
 
 Jeder Eintrag gilt ab dem Tag, den du angibst, auch rückwirkend. Mehrwertsteuer, Abzug und Gebühr gelten bis zum nächsten Eintrag derselben Art. Ändert sich ein Aufschlag, beende den alten über *Bezug: Aufschlag beenden* und lege den neuen ab dem nächsten Tag an. So behalten alte Stunden ihren Preis. Löschen wirkt dagegen auch auf die Vergangenheit.
 
@@ -132,7 +132,7 @@ Nicht berücksichtigt: Wartung, Versicherung, Degradation, Finanzierung.
 | Restbetrag | € bis zur Amortisation |
 | Voraussichtlich amortisiert am | Prognose, nach der Amortisation das tatsächliche Datum |
 | Ersparnis heute / diesen Monat / dieses Jahr | € |
-| Zuletzt genutzter Strompreis / zuletzt genutzte Einspeisevergütung | In ct/kWh, mit Steuer, Aufschlägen und Abzügen. Gilt für die letzte gerechnete Stunde (Attribut `stunde`), steht unter „Diagnose“ |
+| Zuletzt genutzter Strompreis / zuletzt genutzte Einspeisevergütung | In ct/kWh, mit Steuer, Aufschlägen und Abzügen. Gilt für die letzte gerechnete Stunde, mit Preis-Entität für die letzte Viertelstunde (Attribut `stunde`), steht unter „Diagnose“ |
 | Neu berechnen (Button) | Liest die Zählerwerte neu aus der Statistik, die Preise bleiben (siehe „Funktionsweise“) |
 
 ### Ersparnis für einen gewählten Zeitraum
@@ -156,7 +156,7 @@ Attribute von „Ersparnis gesamt“:
 
 | Attribut | Inhalt |
 |---|---|
-| `berechnet_bis`, `eigene_preise_ab` | Zeitpunkte in Ortszeit |
+| `berechnet_bis`, `eigene_preise_ab` | Zeitpunkte in Ortszeit, bei zwei Preis-Entitäten der frühere Beginn |
 | `preisquellen_stunden` | Zahl der Stunden je Preis und Formel, siehe nächste Tabelle |
 | `gemerkte_preise_stunden` | Stunden mit gemerktem Preis je Preisart |
 | `berechnung_laeuft` | `true`, solange die Historie noch gerechnet wird |
@@ -184,11 +184,13 @@ Die letzten 3 Tage liest sie bei jeder neuen Stunde noch einmal, damit verspäte
 - Du hast dem Energie-Dashboard einen Zähler mit älteren Werten hinzugefügt, zum Beispiel den Hausverbrauch oder ein Balkonkraftwerk, und er soll auch für die Vergangenheit zählen.
 - Werte sind mehr als 3 Tage verspätet angekommen oder du hast die Statistik in Home Assistant berichtigt.
 
-Ein gespeicherter Tag wird dabei nur ersetzt, wenn jeder Zähler aus dem Energie-Dashboard für alle seine Stunden Werte hat. Fehlt etwas, etwa nach einem Zählertausch oder mit einer neuen Datenbank, bleibt der Tag, wie er war.
+Ein gespeicherter Tag wird dabei nur ersetzt, wenn die Statistik jedes Zählers aus dem Energie-Dashboard vor ihm beginnt und bis zu seinem Ende reicht. Sonst bleibt der Tag, wie er war, etwa nach einem Zählertausch oder mit einer neuen Datenbank. Lücken dazwischen stören nicht, zum Beispiel wenn ein Sensor nachts nicht verfügbar ist.
+
+Steht nach einem Tausch der alte Zähler noch neben dem neuen im Dashboard, reicht keiner von beiden über alle Tage. „Neu berechnen“ erneuert dann nur die letzten 3 Tage.
 
 Es zählen die Zähler, die jetzt im Dashboard stehen. Hast du dort eine PV-Anlage oder Batterie ersatzlos entfernt, fehlt ihr Anteil nach „Neu berechnen“ auch in der Vergangenheit.
 
-Willst du ganz neu beginnen, entferne die Integration und richte sie neu ein.
+Willst du ganz neu beginnen, entferne die Integration und richte sie neu ein. Dabei gehen alle Einstellungen, die gemerkten Preise und alle Werte verloren, für die Home Assistant keine Statistik mehr hat.
 
 „Ersparnis heute“ hinkt bis zu etwa 1,5 Stunden hinterher, weil Home Assistant die Statistik erst nach jeder vollen Stunde schreibt.
 

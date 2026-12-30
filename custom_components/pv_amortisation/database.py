@@ -154,18 +154,23 @@ class Database:
         rows: Iterable[EnergyRow] = (),
         prices: dict[str, dict[int, float]] | None = None,
         meta: dict[str, Any] | None = None,
+        only_missing: bool = False,
     ) -> None:
-        """Schreibt alles in einem Schritt, ganz oder gar nicht."""
+        """Schreibt alles in einem Schritt, ganz oder gar nicht.
+
+        `only_missing`: Vorhandene Energiewerte und Preise bleiben unverändert.
+        """
+        insert = "INSERT OR IGNORE" if only_missing else "INSERT OR REPLACE"
         with self._lock, self._open as con:
             con.executemany("DELETE FROM energy WHERE ts = ?", ((ts,) for ts in delete))
-            con.executemany("INSERT OR REPLACE INTO energy VALUES (?, ?, ?, ?, ?)", rows)
+            con.executemany(f"{insert} INTO energy VALUES (?, ?, ?, ?, ?)", rows)
             for entity, values in (prices or {}).items():
                 con.execute("INSERT OR IGNORE INTO entity (name) VALUES (?)", (entity,))
                 number = con.execute(
                     "SELECT id FROM entity WHERE name = ?", (entity,)
                 ).fetchone()[0]
                 con.executemany(
-                    "INSERT OR REPLACE INTO price VALUES (?, ?, ?)",
+                    f"{insert} INTO price VALUES (?, ?, ?)",
                     ((number, ts, price) for ts, price in values.items()),
                 )
             con.executemany(
