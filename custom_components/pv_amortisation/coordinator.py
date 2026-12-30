@@ -16,7 +16,6 @@ from typing import Any
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.history import get_significant_states
 from homeassistant.components.recorder.statistics import (
-    get_last_statistics,
     get_metadata,
     statistics_during_period,
 )
@@ -80,7 +79,15 @@ from . import hints, savings_statistics
 from .components import PriceComponents
 from .energy_source import EnergyStats, async_get_energy_stats
 from .database import Database, DatabaseClosed
-from .ledger import HOUR, QUARTER, EnergyRow, Ledger, rows_from_json
+from .ledger import (
+    HOUR,
+    MAX_GAP,
+    QUARTER,
+    EnergyRow,
+    Ledger,
+    add_to_span,
+    rows_from_json,
+)
 
 # Preisart -> (Festpreis, Preis-Entität, deren Beginn) in den Einstellungen
 PRICE_KINDS = {
@@ -650,10 +657,11 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
                 LOGGER.debug("Noch keine PV-Statistik vorhanden")
                 self._reread_all = False  # nichts zu lesen, alten Stand behalten
                 return None
-            # Ganze Tage lesen, sonst fällt nicht auf, dass ein Zähler mittags beginnt
-            start = _day_start(_local_time(start).date())
             if ledger.until is None:
                 ledger.meters = stats.meters
+            elif self._first_ts is not None and self._first_ts < start:
+                # Ganzen Tag lesen, sonst fällt nicht auf, dass ein Zähler mittags beginnt
+                start = max(_day_start(_local_time(start).date()), self._first_ts)
         else:
             start = max(_day_start(self._reread_day(ledger.until)), self._first_ts or 0)
             if ledger.until >= end:
@@ -662,7 +670,7 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             await self._async_cached_first("house", {stats.home}) if stats.home else None
         )
         LOGGER.debug("Lese Statistik von %s bis %s", _local_time(start), _local_time(end))
-        spans = await self._async_spans(stats, start) if start < end else None
+        spans = await self._async_spans(stats, start, end) if start < end else None
         first_day = _local_time(start).date()
         until, kept_days = ledger.until, 0
         changed = False
@@ -712,9 +720,9 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
         return first_day if changed else None
 
     async def _async_spans(
-        self, stats: EnergyStats, start: float
-    ) -> dict[str, tuple[float, float] | None] | None:
-        """Erste und letzte Statistik-Stunde je Zähler, falls zum Abgleich nötig."""
+        self, stats: EnergyStats, start: float, end: float
+    ) -> dict[str, list[tuple[float, float]]] | None:
+        """Zeiträume mit Statistik je Zähler, falls zum Abgleich nötig."""
         until = self._ledger.until
         if until is None:
             return None
@@ -722,14 +730,20 @@ class PVAmortisationCoordinator(DataUpdateCoordinator[Summary]):
             stored = await self._async_db(self._db.energy, start, until)
             if all(_floor_hour(row.ts) in self._ledger.hour_rows for row in stored):
                 return None
-        spans: dict[str, tuple[float, float] | None] = {}
-        for meter in stats.energy_ids:
-            first = await self._async_first_hour({meter})
-            last = await get_instance(self.hass).async_add_executor_job(
-                get_last_statistics, self.hass, 1, meter, False, {"sum"}
+        spans: dict[str, list[tuple[float, float]]] = {m: [] for m in stats.energy_ids}
+        cursor = start - MAX_GAP - HOUR  # auch sehen, ob ein Zähler schon vorher lief
+        while cursor < end:
+            chunk_end = min(cursor + CHUNK_DAYS * 86400, end)
+            rows = await get_instance(self.hass).async_add_executor_job(
+                statistics_during_period,
+                self.hass, dt_util.utc_from_timestamp(cursor),
+                dt_util.utc_from_timestamp(chunk_end),
+                stats.energy_ids, "hour", None, {"change"},
             )
-            rows = last.get(meter)
-            spans[meter] = (first, _ts(rows[0]["start"])) if rows and first is not None else None
+            for meter, parts in spans.items():
+                for row in rows.get(meter, []):
+                    add_to_span(parts, _ts(row["start"]))
+            cursor = chunk_end
         return spans
 
     @staticmethod

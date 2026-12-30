@@ -16,6 +16,7 @@ from .calc import HourData, is_hour_key, is_number, is_timestamp
 
 HOUR = 3600
 QUARTER = 900
+MAX_GAP = 24 * HOUR  # Abstand zweier Stunden, zwischen denen weniger als 24 fehlen
 
 
 class EnergyRow(NamedTuple):
@@ -61,16 +62,16 @@ class Ledger:
         block: Iterable[HourData],
         stored: Iterable[EnergyRow],
         day_of: Callable[[float], str],
-        spans: dict[str, tuple[float, float] | None] | None = None,
+        spans: dict[str, list[tuple[float, float]]] | None = None,
         first_stored: float | None = None,
     ) -> Changes:
         """Gleicht einen Block ganzer Tage mit den gespeicherten Werten ab.
 
         Ein schon gelesener Tag wird nur ersetzt, wenn dafür keine Werte fehlen.
         Bei den letzten Tagen ist je Stunde bekannt, welche Zählerarten Werte hatten.
-        Bei älteren muss die Statistik jedes Zählers (`spans`: erste und letzte
-        Stunde) vor dem Tag beginnen und bis zu seinem Ende reichen. Einzelne Lücken
-        dazwischen stören nicht, ihre Energie steht in der nächsten Stunde.
+        Bei älteren muss die Statistik jedes Zählers (`spans`: Teile ohne lange Lücke)
+        vor dem Tag beginnen und bis zu seinem Ende reichen. Kurze Lücken stören
+        nicht, ihre Energie steht in der nächsten Stunde.
         Sonst bleibt der Tag stehen, und es kommen nur Stunden dazu, für die beim
         letzten Mal ein Zähler gefehlt hat.
         """
@@ -109,9 +110,13 @@ class Ledger:
         return all(h.rows.get(role, 0) >= n for role, n in self.hour_rows[int(h.start)].items())
 
     def _gains(self, h: HourData) -> bool:
-        """Nichts fehlt, und eine Zählerart ohne Werte hat jetzt welche."""
+        """Nichts fehlt, und ein Zähler ohne Werte hat jetzt welche."""
         known = self.hour_rows.get(int(h.start))
-        return known is not None and self._has_all(h) and any(r not in known for r in h.rows)
+        return (
+            known is not None
+            and self._has_all(h)
+            and any(n > known.get(role, 0) for role, n in h.rows.items())
+        )
 
     @staticmethod
     def _write_hour(h: HourData, old: list[EnergyRow], changes: Changes) -> None:
@@ -204,21 +209,29 @@ def _to_rows(h: HourData) -> list[EnergyRow]:
 
 
 def _spanned(
-    spans: dict[str, tuple[float, float] | None] | None,
+    spans: dict[str, list[tuple[float, float]]] | None,
     begin: float,
     end: float,
     first_stored: float | None,
 ) -> bool:
-    """Reicht die Statistik jedes Zählers über alle Stunden von `begin` bis `end`?
+    """Reicht die Statistik jedes Zählers ohne lange Lücke von `begin` bis `end`?
 
-    Die allererste Stunde eines Zählers enthält nur einen Teil der Energie. Sie genügt
-    deshalb nur, wenn auch die gespeicherten Werte dort beginnen.
+    Die erste Stunde eines Zählers enthält nur einen Teil der Energie, die erste nach
+    einer Lücke zu viel. Sie genügt deshalb nur, wenn auch die gespeicherten Werte
+    dort beginnen.
     """
-    if not spans:
-        return False
-    return all(
-        span is not None
-        and (span[0] < begin or span[0] == begin == first_stored)
-        and span[1] >= end
-        for span in spans.values()
+    return bool(spans) and all(
+        any(
+            (first < begin or first == begin == first_stored) and last >= end
+            for first, last in parts
+        )
+        for parts in spans.values()
     )
+
+
+def add_to_span(parts: list[tuple[float, float]], ts: float) -> None:
+    """Nächste Statistik-Stunde eines Zählers. Nach 24 fehlenden beginnt ein neuer Teil."""
+    if parts and ts - parts[-1][1] <= MAX_GAP:
+        parts[-1] = (parts[-1][0], ts)
+    else:
+        parts.append((ts, ts))
