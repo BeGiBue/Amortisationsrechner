@@ -28,7 +28,7 @@ Kleine interne Entscheidungen ohne wesentliche Auswirkungen darf der Agent selbs
 
 Schreibe alle Rückfragen, Berichte und Empfehlungen auf Deutsch. Setze keine Programmierkenntnisse voraus. Erkläre zuerst, was der Nutzer im Alltag merkt. Erkläre notwendige Fachbegriffe beim ersten Gebrauch. Verweise auf Code ersetzen keine Erklärung. Trenne Messwerte, bestätigte Beobachtungen, Annahmen und offene Fragen. Technische Details gehören in einen getrennten Anhang.
 
-**Fasse dich kurz**, in Nachrichten, Rückfragen und Berichten: Ergebnis und nächster Schritt, höchstens wenige Sätze. Bei Prüfungen und Fehlern nur nennen, was nicht funktioniert und was er tun muss. Was funktioniert, steht im Pull Request.
+**Fasse dich kurz**, in Nachrichten, Rückfragen und Berichten: Ergebnis und nächster Schritt, höchstens wenige Sätze. Bei Prüfungen und Fehlern nur nennen, was nicht funktioniert und was er tun muss. Was funktioniert, steht im Pull Request. Eigene Entscheidungen zusätzlich direkt in der Nachricht an den Projektinhaber nennen, kurz und als Liste.
 
 ### Vorlage für eine Entscheidung
 

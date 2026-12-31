@@ -12,9 +12,9 @@ from typing import Any
 
 @dataclass
 class HourData:
-    """Energiemengen (kWh) und Geldwerte einer Stunde."""
+    """Energiemengen (kWh) und Geldwerte einer Stunde oder Viertelstunde."""
 
-    start: float  # UTC-Timestamp des Stundenbeginns
+    start: float  # UTC-Timestamp des Beginns
     pv: float = 0.0
     grid_import: float = 0.0
     grid_export: float = 0.0
@@ -32,8 +32,11 @@ class HourData:
     # Vom Nutzer für einen Zeitraum eingetragene Preise, Vorrang vor allem anderen
     corrected_import_price: float | None = None
     corrected_export_price: float | None = None
-    # Zählerart -> Zahl der Statistik-Zeilen dieser Stunde
-    rows: dict[str, int] = field(default_factory=dict)
+    # Zähler mit Statistik-Zeile in dieser Stunde
+    meters: set[str] = field(default_factory=set)
+    # Eigenverbrauch und Einspeisung je Viertelstunde, falls bekannt
+    quarters: list[tuple[float, float]] | None = None
+    seconds: int = 3600  # Länge des Abschnitts
 
     def self_consumption_checked(self) -> tuple[float, str]:
         """Selbst genutzter Strom (kWh) und wie er ermittelt wurde.
@@ -70,8 +73,10 @@ class PriceState:
 
     source_counts: dict[str, int] = field(default_factory=dict)
 
+    weight: float = 1  # Länge des Abschnitts in Stunden
+
     def count(self, key: str) -> None:
-        self.source_counts[key] = self.source_counts.get(key, 0) + 1
+        self.source_counts[key] = self.source_counts.get(key, 0) + self.weight
 
 
 def hour_prices(h: HourData, cfg: PriceSettings, st: PriceState) -> tuple[float, float]:
@@ -121,7 +126,8 @@ def final_prices(h: HourData, cfg: PriceSettings) -> dict[str, Any]:
 
 
 def hour_savings(h: HourData, cfg: PriceSettings, st: PriceState) -> float:
-    """Ersparnis einer Stunde in €."""
+    """Ersparnis eines Abschnitts in €."""
+    st.weight = h.seconds / 3600
     ip, ep = hour_prices(h, cfg, st)
     self_kwh, how = h.self_consumption_checked()
     st.count(how)
@@ -246,32 +252,41 @@ def resolve_entity_price(
     hour_start: float,
     stat_mean: float | None,
     history_value: float | None,
-    memory: dict[str, float],
+    memory: dict[int, float],
     memory_keys: list[int],
     current_value: float | None,
     current_since: float | None,
+    seconds: int = 3600,
+    before: float | None = None,
+    hour_mean: float | None = None,
 ) -> tuple[float | None, str]:
-    """Preis einer Preis-Entität für eine Stunde (€/kWh) und seine Quelle.
+    """Preis einer Preis-Entität für einen Abschnitt (€/kWh) und seine Quelle.
 
-    Ein gesetzter Wert gilt ab der Stunde, in der er gesetzt wurde, bis zur
-    nächsten Änderung, auch wenn der Recorder den Verlauf längst gelöscht hat.
-    Reihenfolge: Langzeitstatistik, Zustandsverlauf, gemerkter Preis dieser
-    Stunde, aktueller Wert (wenn vor Stundenende gesetzt), zuletzt gemerkter
-    früherer Preis. None: kein Wert bekannt, dann gilt der Festpreis.
+    Ein gesetzter Wert gilt ab dem Abschnitt (Viertelstunde, sonst Stunde), in dem
+    er gesetzt wurde, bis zur nächsten Änderung, auch wenn der Recorder den Verlauf
+    längst gelöscht hat. Reihenfolge: Statistik genau dieses Abschnitts,
+    Zustandsverlauf, gemerkter Preis, Stundenmittel (nur für Viertelstunden),
+    aktueller Wert (wenn vor dem Ende gesetzt), zuletzt gemerkter früherer Preis
+    (`before`: der letzte vor allen `memory_keys`). None: kein Wert bekannt, dann
+    gilt der Festpreis.
     """
     if stat_mean is not None:
         return stat_mean, "statistic"
     if history_value is not None:
         return history_value, "history"
-    key = str(int(hour_start))
+    key = int(hour_start)
     if key in memory:
         return memory[key], "memory"
-    hour_end = hour_start + 3600
+    if hour_mean is not None:
+        return hour_mean, "statistic"
+    hour_end = hour_start + seconds
     if current_value is not None and current_since is not None and current_since < hour_end:
         return current_value, "current"
     i = bisect.bisect_left(memory_keys, int(hour_start))
     if i:
-        return memory[str(memory_keys[i - 1])], "carried"
+        return memory[memory_keys[i - 1]], "carried"
+    if before is not None:
+        return before, "carried"
     return None, "none"
 
 
@@ -307,6 +322,16 @@ def is_valid_state(stored: Any) -> bool:
         nested = stored.get(key, {})
         if not isinstance(nested, dict) or not all(valid(v) for v in nested.values()):
             return False
+    statistics = stored.get("statistics")
+    if statistics is not None and not (
+        isinstance(statistics, dict) and is_number(statistics.get("sum"))
+    ):
+        return False
+    stand = stored.get("stand")
+    if stand is not None and not (
+        isinstance(stand, list) and len(stand) == 2 and is_timestamp(stand[1])
+    ):
+        return False
     counts = stored.get("source_counts")
     if not isinstance(counts, dict) or not all(is_number(v) for v in counts.values()):
         return False
@@ -373,7 +398,7 @@ def update_entity_steps(
 ) -> list[list[Any]]:
     """Trägt ein, ab wann die gewählte Preis-Entität gilt (None: Festpreis).
 
-    Normalerweise ab der laufenden Stunde. `start` ist "Eigene Preise gelten ab"
+    Normalerweise ab der laufenden Stunde. `start` ist das eingetragene Datum
     und bestimmt den Beginn der gewählten Entität, wenn es die erste ist oder der
     Nutzer das Datum geändert hat. Davor bleibt, was vorher galt.
     """

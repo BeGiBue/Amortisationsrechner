@@ -12,7 +12,6 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
-from homeassistant.components.recorder.models import StatisticMeanType
 from homeassistant.components.recorder.statistics import async_import_statistics
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
@@ -21,7 +20,12 @@ from homeassistant.util import dt as dt_util
 from custom_components.pv_amortisation.const import DOMAIN
 from custom_components.pv_amortisation.coordinator import PVAmortisationCoordinator
 
-from .common import async_set_dashboard
+from .common import (
+    async_restart_with_files,
+    async_set_dashboard,
+    saved_prices,
+    statistics_metadata,
+)
 from .test_integration import LEGACY, _value
 
 # Pro Stunde wie in test_integration: 1 kWh PV, 0,4 kWh Einspeisung, 0,5 kWh
@@ -31,11 +35,7 @@ PER_HOUR = 0.6 * 0.30 + 0.4 * 0.08
 
 def _import(hass, stat_id, unit, unit_class, start, hours, per_hour, skip=()):
     """Summenstatistik; Stunden in `skip` fehlen (Energie landet in der nächsten)."""
-    meta = {
-        "mean_type": StatisticMeanType.NONE, "has_sum": True, "name": None,
-        "source": "recorder", "statistic_id": stat_id,
-        "unit_class": unit_class, "unit_of_measurement": unit,
-    }
+    meta = statistics_metadata(stat_id, unit, unit_class, mean=False)
     rows = [
         {"start": start + timedelta(hours=i), "sum": per_hour * i, "state": per_hour * i}
         for i in range(hours + 1)
@@ -187,9 +187,7 @@ async def test_existing_state_recalculates_once_for_price_memory(
     hass.states.async_set("input_number.strompreis", "25", {"unit_of_measurement": "ct/kWh"})
     await async_wait_recording_done(hass)
     entry = await _entry(hass, price_import_entity="input_number.strompreis")
-    await entry.runtime_data._price_store._store.async_remove()
-    assert await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done(wait_background_tasks=True)
+    await async_restart_with_files(hass, entry)
     attrs = _value(hass, "savings_total").attributes
     assert attrs["berechnung_laeuft"] is False
     assert _total(hass) == pytest.approx(48 * PER_HOUR, abs=0.01)
@@ -238,7 +236,7 @@ async def test_price_memory_is_lean(ha, hass: HomeAssistant, freezer) -> None:
     own_from = (start + timedelta(hours=24)).astimezone(dt_util.get_default_time_zone())
     entry = await _entry(hass, price_import_entity="input_number.strompreis",
                          price_from=own_from.date().isoformat())
-    memory = entry.runtime_data._prices["input_number.strompreis"]
+    memory = saved_prices(entry, "input_number.strompreis")
     own_from_ts = dt_util.start_of_local_day(own_from.date()).timestamp()
     assert memory and all(int(k) >= own_from_ts for k in memory)
 
@@ -296,8 +294,9 @@ async def test_restart_without_history_carries_last_price(
     coordinator = entry.runtime_data
     # Gedächtnis auf die ersten 10 Stunden kürzen, dann "Neustart" simulieren:
     # gleicher Wert, aber last_changed = jetzt, Verlauf gelöscht.
-    keys = sorted(coordinator._prices["input_number.strompreis"], key=int)
-    coordinator._prices["input_number.strompreis"] = {k: coordinator._prices["input_number.strompreis"][k] for k in keys[:10]}
+    cut = int(start.timestamp()) + 10 * 3600
+    with coordinator._db._con as con:
+        con.execute("DELETE FROM price WHERE ts >= ?", (cut,))
     old_changed = hass.states.get("input_number.strompreis").last_changed
     hass.states.async_set(
         "input_number.strompreis", "25", {"unit_of_measurement": "ct/kWh"}, force_update=True
@@ -313,18 +312,22 @@ async def test_restart_without_history_carries_last_price(
     assert _total(hass) == pytest.approx(48 * (0.6 * 0.25 + 0.032), abs=0.01)
 
 
-async def test_remove_entry_deletes_storage(ha, hass: HomeAssistant, hass_storage) -> None:
+async def test_remove_entry_deletes_storage(
+    ha, hass: HomeAssistant, hass_storage, database_folder
+) -> None:
     """Beim Entfernen der Integration werden Rechenstand und Preisdatei gelöscht."""
     await _base(hass, 24)
     hass.states.async_set("input_number.strompreis", "25", {"unit_of_measurement": "ct/kWh"})
     await async_wait_recording_done(hass)
     entry = await _entry(hass, price_import_entity="input_number.strompreis")
-    keys = (f"{DOMAIN}.{entry.entry_id}", f"{DOMAIN}.{entry.entry_id}.prices")
-    await hass.async_block_till_done()
-    assert all(k in hass_storage for k in keys)
+    key = f"{DOMAIN}.{entry.entry_id}"
+    await async_restart_with_files(hass, entry, energy={"hours": {}}, prices={"import": {}})
+    assert {key, f"{key}.energy", f"{key}.prices"} <= set(hass_storage)
+    assert list(database_folder.iterdir())
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
-    assert not any(k in hass_storage for k in keys)
+    assert not any(k.startswith(key) for k in hass_storage)
+    assert not list(database_folder.iterdir())
 
 
 async def test_ready_when_nothing_new(ha, hass: HomeAssistant) -> None:

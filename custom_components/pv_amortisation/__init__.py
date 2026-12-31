@@ -8,8 +8,18 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 
-from .const import CONF_PRICE_EXPORT, CONF_PRICE_IMPORT, DOMAIN, LOGGER, STORAGE_VERSION
-from .coordinator import PVAmortisationCoordinator
+from . import savings_statistics
+from .const import (
+    CONF_PRICE_EXPORT,
+    CONF_PRICE_EXPORT_FROM,
+    CONF_PRICE_FROM,
+    CONF_PRICE_IMPORT,
+    DOMAIN,
+    LOGGER,
+    STORAGE_VERSION,
+)
+from .coordinator import PVAmortisationCoordinator, database_path
+from .database import Database
 from .hints import delete_all_hints
 
 PLATFORMS = [Platform.SENSOR, Platform.BUTTON]
@@ -38,7 +48,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: PVAmortisationConfigEntr
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """v1 -> v2: Festpreise von €/kWh nach ct/kWh."""
+    """Übernimmt Einstellungen älterer Versionen.
+
+    v1 -> v2: Festpreise von €/kWh nach ct/kWh. v2.1 -> v2.2: eigenes Datum für die
+    Vergütung. Mit der kleinen Versionsnummer bleibt der Rückweg auf 0.7 möglich.
+    """
     if entry.version == 1:
         options = dict(entry.options)
         for key in (CONF_PRICE_IMPORT, CONF_PRICE_EXPORT):
@@ -46,6 +60,11 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 options[key] = round(float(options[key]) * 100, 4)
         hass.config_entries.async_update_entry(entry, options=options, version=2)
         LOGGER.info("PV Amortisation: Festpreise auf ct/kWh umgestellt")
+    if entry.version == 2 and entry.minor_version < 2:
+        options = dict(entry.options)
+        if options.get(CONF_PRICE_FROM) and not options.get(CONF_PRICE_EXPORT_FROM):
+            options[CONF_PRICE_EXPORT_FROM] = options[CONF_PRICE_FROM]
+        hass.config_entries.async_update_entry(entry, options=options, minor_version=2)
     return True
 
 
@@ -61,7 +80,9 @@ async def _async_reload(hass: HomeAssistant, entry: PVAmortisationConfigEntry) -
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Beim Entfernen der Integration Hinweise und Speicherdateien löschen."""
+    """Beim Entfernen der Integration Hinweise, Statistik und Dateien löschen."""
     delete_all_hints(hass, entry.entry_id)
     for suffix in ("", ".prices", ".energy"):
         await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}{suffix}").async_remove()
+    await hass.async_add_executor_job(Database(database_path(hass, entry.entry_id)).remove)
+    savings_statistics.async_clear(hass)

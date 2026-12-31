@@ -1,149 +1,235 @@
-"""Gespeicherter Eigenverbrauch und Einspeisung je Stunde (ohne Home Assistant).
+"""Stand der gespeicherten Energiewerte und Abgleich mit der Statistik (ohne HA).
 
-Grundlage der Rechnung. Eine einmal gelesene Stunde bleibt erhalten, auch wenn
-ein Zähler getauscht, umbenannt oder die Datenbank von Home Assistant neu
-angelegt wird. Preise kommen erst bei der Bewertung dazu.
+Eigenverbrauch und Einspeisung je Stunde oder Viertelstunde sind die Grundlage der
+Rechnung. Einmal gelesene Werte bleiben erhalten, auch wenn ein Zähler getauscht,
+umbenannt oder die Datenbank von Home Assistant neu angelegt wird. Preise kommen
+erst bei der Bewertung dazu.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import asdict, dataclass, field
+from typing import Any, NamedTuple
 
 from .calc import HourData, is_hour_key, is_number, is_timestamp
 
 HOUR = 3600
+QUARTER = 900
+MAX_GAP = 24 * HOUR  # Abstand zweier Stunden, zwischen denen weniger als 24 fehlen
+
+
+class EnergyRow(NamedTuple):
+    ts: int
+    seconds: int
+    own: float
+    export: float
+    house: int  # 1: aus dem Hausverbrauch gerechnet
+
+    def to_data(self) -> HourData:
+        data = HourData(start=self.ts, seconds=self.seconds, grid_export=self.export)
+        if self.house:
+            data.house = self.own
+        else:
+            data.pv = self.own + self.export
+        return data
+
+
+@dataclass
+class Changes:
+    delete: list[int] = field(default_factory=list)
+    rows: list[EnergyRow] = field(default_factory=list)
+    kept_days: int = 0  # Tage, für die gerade Werte fehlen
 
 
 @dataclass
 class Ledger:
-    # Stundenbeginn -> [Eigenverbrauch kWh, Einspeisung kWh, 1 = mit Hausverbrauch]
-    hours: dict[int, list[Any]] = field(default_factory=dict)
     until: float | None = None  # Ende der letzten gelesenen Stunde
     complete: bool = False  # Historie einmal vollständig gelesen
-    # Tag -> Zählerart -> Zahl der Statistik-Zeilen, nur für die letzten Tage
-    day_rows: dict[str, dict[str, int]] = field(default_factory=dict)
+    # Stunde -> Zähler mit Statistik beim letzten Lesen, nur für die letzten Tage
+    hour_meters: dict[int, list[str]] = field(default_factory=dict)
     # Zähler beim vollständigen Einlesen, um einen späteren Tausch zu erkennen
     meters: dict[str, list[str]] = field(default_factory=dict)
-    # Zähler beim letzten Einlesen
-    last_meters: dict[str, list[str]] = field(default_factory=dict)
-    # Tageswerte aus 0.5, für die es keine Statistik mehr gibt
+    # Tageswerte, für die es keine vollständigen Energiewerte mehr gibt
     legacy_daily: dict[str, float] = field(default_factory=dict)
+    # Nach dem Verlust der Datenbank gehen sie bis zu diesem Tag den neu gelesenen
+    # Energiewerten vor. None: Stand aus 0.5, nur für Tage vor der ersten Stunde.
+    legacy_last: str | None = None
+    legacy_open: bool = False  # noch nicht mit den neu gelesenen Werten verglichen
 
-    def merge(self, block: Iterable[HourData], day_of: Callable[[float], str]) -> None:
-        """Übernimmt einen Block, der nur ganze Tage und neue Stunden enthält.
+    def merge(
+        self,
+        block: Iterable[HourData],
+        stored: Iterable[EnergyRow],
+        day_of: Callable[[float], str],
+        spans: dict[str, list[tuple[float, float]]] | None = None,
+        first_stored: float | None = None,
+        reread_all: bool = False,
+    ) -> Changes:
+        """Gleicht einen Block ganzer Tage mit den gespeicherten Werten ab.
 
-        Ein schon gelesener Tag wird nur ersetzt, wenn keine Zählerart weniger
-        Statistik-Zeilen hat als beim letzten Mal. Sonst fehlen gerade Werte, und
-        es kommen nur die neuen Stunden dazu.
+        Ein schon gelesener Tag wird nur ersetzt, wenn dafür keine Werte fehlen.
+        Bei den letzten Tagen ist je Stunde bekannt, welche Zähler Werte hatten.
+        Bei älteren muss die Statistik jedes Zählers (`spans`: Teile ohne lange Lücke)
+        vor dem Tag beginnen und bis zu seinem Ende reichen. Kurze Lücken stören
+        nicht, ihre Energie steht in der nächsten Stunde.
+        Bei „Neu berechnen“ (`reread_all`) genügt das auch für die letzten Tage, damit
+        ein berichtigter Zähler überall gilt. Sonst bleibt der Tag stehen, und es kommen nur Stunden dazu, für die beim
+        letzten Mal ein Zähler gefehlt hat.
         """
+        changes = Changes()
+        old_by_day: dict[str, dict[int, list[EnergyRow]]] = {}
+        for row in stored:
+            hour = row.ts - row.ts % HOUR
+            old_by_day.setdefault(day_of(hour), {}).setdefault(hour, []).append(row)
         days: dict[str, list[HourData]] = {}
-        for hour in block:
-            days.setdefault(day_of(hour.start), []).append(hour)
+        for h in block:
+            days.setdefault(day_of(h.start), []).append(h)
         until = self.until
         for day, hours in days.items():
-            old_rows = self.day_rows.get(day)
-            replaced = False
-            known = until is not None and any(h.start < until for h in hours)
-            if known:
-                # Neue Stunden nicht mitzählen, sie verdecken sonst fehlende alte
-                rows = _count_rows([h for h in hours if h.start < until])
-                if old_rows is not None and all(
-                    rows.get(role, 0) >= number for role, number in old_rows.items()
-                ):
-                    self._remove_day(day, hours[0].start, day_of)
-                    old_rows, replaced = None, True
-                else:
-                    hours = [h for h in hours if h.start >= until]
+            old = old_by_day.get(day, {})
+            if old and until is not None:
+                present = {int(h.start): h for h in hours}
+                counted = all(ts in self.hour_meters for ts in old)
+                whole = all(ts in present for ts in old) and (
+                    (counted and all(self._has_all(present[ts]) for ts in old))
+                    or (
+                        (reread_all or not counted)
+                        and _spanned(spans, min(old), max(old), first_stored)
+                    )
+                )
+                if not whole:
+                    changes.kept_days += 1
+                    hours = [h for h in hours if h.start >= until or self._gains(h)]
             for h in hours:
-                own, how = h.self_consumption_checked()
-                self.hours[int(h.start)] = [
-                    round(own, 4), round(h.grid_export, 4), int(how == "self_house")
-                ]
+                self._write_hour(h, old.get(int(h.start), []), changes)
+                self.hour_meters[int(h.start)] = sorted(h.meters)
                 self.until = max(self.until or 0, h.start + HOUR)
-            total = dict(old_rows or {})
-            for role, number in _count_rows(hours).items():
-                total[role] = total.get(role, 0) + number
-            if old_rows is not None or replaced or not known:
-                self.day_rows[day] = total
+        return changes
 
-    def _remove_day(self, day: str, around: float, day_of: Callable[[float], str]) -> None:
-        first = int(around) - 26 * HOUR
-        for ts in range(first, first + 53 * HOUR, HOUR):
-            if ts in self.hours and day_of(ts) == day:
-                del self.hours[ts]
+    def _has_all(self, h: HourData) -> bool:
+        """Alle Zähler vom letzten Mal haben in dieser Stunde wieder Werte."""
+        return h.meters >= set(self.hour_meters[int(h.start)])
 
-    def forget_rows_before(self, day: str) -> None:
-        self.day_rows = {d: rows for d, rows in self.day_rows.items() if d >= day}
+    def _gains(self, h: HourData) -> bool:
+        """Nichts fehlt, und ein weiterer Zähler hat jetzt Werte."""
+        known = self.hour_meters.get(int(h.start))
+        return known is not None and h.meters > set(known)
 
-    def select(self, start: float) -> list[HourData]:
-        """Stunden ab `start` in zeitlicher Reihenfolge."""
-        return [_to_hour(ts, self.hours[ts]) for ts in sorted(t for t in self.hours if t >= start)]
+    @staticmethod
+    def _write_hour(h: HourData, old: list[EnergyRow], changes: Changes) -> None:
+        new = _to_rows(h)
+        if new == old:
+            return
+        if len(old) > len(new) and old[0].house == new[0].house:
+            # Feinere Werte gibt es nur einige Tage lang. Gespeicherte Viertelstunden
+            # bleiben, solange die Stunde insgesamt noch stimmt.
+            own, export = sum(r.own for r in old), sum(r.export for r in old)
+            if abs(own - new[0].own) < 0.001 and abs(export - new[0].export) < 0.001:
+                return
+        changes.delete.extend(row.ts for row in old)
+        changes.rows.extend(new)
+
+    def forget_rows_before(self, start: float) -> None:
+        self.hour_meters = {ts: m for ts, m in self.hour_meters.items() if ts >= start}
+
+    def compare_legacy(self, daily: dict[str, float]) -> None:
+        """Tageswerte verwerfen, die sich aus den Energiewerten genauso ergeben."""
+        last = self.legacy_last
+        assert last is not None
+        self.legacy_daily = {
+            day: value
+            for day, value in self.legacy_daily.items()
+            if abs(value - daily.get(day, 0.0)) > 0.01
+            and (day < last or value > daily.get(day, 0.0))
+        }
+        self.legacy_open = False
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "hours": {str(ts): values for ts, values in self.hours.items()},
-            "until": self.until,
-            "complete": self.complete,
-            "day_rows": self.day_rows,
-            "meters": self.meters,
-            "last_meters": self.last_meters,
-            "legacy_daily": self.legacy_daily,
-        }
+        return asdict(self)
 
     @classmethod
-    def from_dict(cls, stored: Any) -> tuple[Ledger, int]:
-        """Gespeicherte Stunden ohne ungültige Einträge und die Zahl der verworfenen."""
-        if not isinstance(stored, dict) or not isinstance(stored.get("hours"), dict):
-            return cls(), 1
-        hours = {
-            int(key): values
-            for key, values in stored["hours"].items()
-            if is_hour_key(key)
-            and isinstance(values, list)
-            and len(values) == 3
-            and all(is_number(v) for v in values)
-        }
-        dropped = len(stored["hours"]) - len(hours)
-        if not hours:
-            return cls(), dropped
-        until = max(hours) + HOUR
-        if not is_timestamp(until):
-            return cls(), dropped + 1
-        day_rows = stored.get("day_rows")
+    def from_dict(cls, stored: Any) -> Ledger:
+        """Gespeicherter Stand, ungültige Teile bleiben leer."""
+        if not isinstance(stored, dict):
+            return cls()
+        hour_meters = stored.get("hour_meters")
+        last = stored.get("legacy_last")
         meters = stored.get("meters")
-        last_meters = stored.get("last_meters")
         legacy = stored.get("legacy_daily")
+        until = stored.get("until")
         return cls(
-            hours=hours,
-            until=until,
+            until=until if is_timestamp(until) else None,
             complete=stored.get("complete") is True,
-            day_rows={
-                day: rows
-                for day, rows in (day_rows.items() if isinstance(day_rows, dict) else ())
-                if isinstance(rows, dict) and all(is_number(n) for n in rows.values())
+            hour_meters={
+                int(ts): known
+                for ts, known in (hour_meters.items() if isinstance(hour_meters, dict) else ())
+                if is_hour_key(ts)
+                and isinstance(known, list)
+                and all(isinstance(meter, str) for meter in known)
             },
             meters=meters if isinstance(meters, dict) else {},
-            last_meters=last_meters if isinstance(last_meters, dict) else {},
             legacy_daily={
                 day: value
                 for day, value in (legacy.items() if isinstance(legacy, dict) else ())
                 if is_number(value)
             },
-        ), dropped
+            legacy_last=last if isinstance(last, str) else None,
+            legacy_open=isinstance(last, str) and stored.get("legacy_open") is True,
+        )
 
 
-def _count_rows(hours: list[HourData]) -> dict[str, int]:
-    rows: dict[str, int] = {}
-    for h in hours:
-        for role, number in h.rows.items():
-            rows[role] = rows.get(role, 0) + number
-    return rows
+def rows_from_json(stored: Any) -> list[EnergyRow]:
+    """Stundenwerte aus der Datei von 0.6 und 0.7, ohne ungültige Einträge."""
+    hours = stored.get("hours") if isinstance(stored, dict) else None
+    if not isinstance(hours, dict):
+        return []
+    return [
+        EnergyRow(int(key), HOUR, float(values[0]), float(values[1]), int(bool(values[2])))
+        for key, values in hours.items()
+        if is_hour_key(key)
+        and is_timestamp(int(key))
+        and isinstance(values, list)
+        and len(values) == 3
+        and all(is_number(v) for v in values)
+    ]
 
 
-def _to_hour(ts: int, values: list[Any]) -> HourData:
-    own, export, by_house = values
-    if by_house:
-        return HourData(start=ts, house=own, grid_export=export)
-    return HourData(start=ts, pv=own + export, grid_export=export)
+def _to_rows(h: HourData) -> list[EnergyRow]:
+    own, how = h.self_consumption_checked()
+    ts, house = int(h.start), int(how == "self_house")
+    if h.quarters is None:
+        return [EnergyRow(ts, HOUR, round(own, 4), round(h.grid_export, 4), house)]
+    return [
+        EnergyRow(ts + i * QUARTER, QUARTER, round(q_own, 5), round(q_export, 5), house)
+        for i, (q_own, q_export) in enumerate(h.quarters)
+    ]
+
+
+def _spanned(
+    spans: dict[str, list[tuple[float, float]]] | None,
+    begin: float,
+    end: float,
+    first_stored: float | None,
+) -> bool:
+    """Reicht die Statistik jedes Zählers ohne lange Lücke von `begin` bis `end`?
+
+    Die erste Stunde eines Zählers enthält nur einen Teil der Energie, die erste nach
+    einer Lücke zu viel. Sie genügt deshalb nur, wenn auch die gespeicherten Werte
+    dort beginnen.
+    """
+    return bool(spans) and all(
+        any(
+            (first < begin or first == begin == first_stored) and last >= end
+            for first, last in parts
+        )
+        for parts in spans.values()
+    )
+
+
+def add_to_span(parts: list[tuple[float, float]], ts: float) -> None:
+    """Nächste Statistik-Stunde eines Zählers. Nach 24 fehlenden beginnt ein neuer Teil."""
+    if parts and ts - parts[-1][1] <= MAX_GAP:
+        parts[-1] = (parts[-1][0], ts)
+    else:
+        parts.append((ts, ts))

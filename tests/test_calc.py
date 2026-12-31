@@ -101,7 +101,7 @@ def test_house_gap_counts_import_as_negative():
 
 def test_resolve_entity_price_order():
     r = calc.resolve_entity_price
-    mem = {"0": 0.20, "3600": 0.21}
+    mem = {0: 0.20, 3600: 0.21}
     keys = [0, 3600]
     assert r(7200, 0.30, 0.31, mem, keys, 0.40, 0) == (0.30, "statistic")
     assert r(7200, None, 0.31, mem, keys, 0.40, 0) == (0.31, "history")
@@ -111,3 +111,11 @@ def test_resolve_entity_price_order():
     # aktueller Wert erst später gesetzt (z. B. nach Neustart): letzter gemerkter
     assert r(7200, None, None, mem, keys, 0.40, 20000) == (0.21, "carried")
     assert r(7200, None, None, {}, [], None, None) == (None, "none")
+    # letzter Preis vor dem geladenen Abschnitt
+    assert r(7200, None, None, {}, [], None, None, before=0.19) == (0.19, "carried")
+    # Viertelstunde: Stundenmittel erst nach Verlauf und Gedächtnis
+    quarter = {"seconds": 900, "hour_mean": 0.5}
+    assert r(8100, None, 0.31, mem, keys, 0.40, 0, **quarter) == (0.31, "history")
+    assert r(3600, None, None, mem, keys, 0.40, 0, **quarter) == (0.21, "memory")
+    assert r(8100, None, None, mem, keys, 0.40, 0, **quarter) == (0.5, "statistic")
+    assert r(7200, None, None, mem, keys, 0.40, 8200, seconds=900) == (0.21, "carried")

@@ -16,7 +16,8 @@ CONF_PRICE_IMPORT = "price_import"
 CONF_PRICE_EXPORT = "price_export"
 CONF_PRICE_IMPORT_ENTITY = "price_import_entity"
 CONF_PRICE_EXPORT_ENTITY = "price_export_entity"
-CONF_PRICE_FROM = "price_from"
+CONF_PRICE_FROM = "price_from"  # Beginn der Strompreis-Entität
+CONF_PRICE_EXPORT_FROM = "price_export_from"  # Beginn der Vergütungs-Entität
 CONF_FEED_IN_FROM = "feed_in_from"
 # Liste von {"kind": "import"/"export", "start", "end": JJJJ-MM-TT, "price": ct/kWh}
 CONF_PRICE_CORRECTIONS = "price_corrections"
@@ -44,10 +45,8 @@ STATS_DELAY_MINUTES = 15
 REWIND_DAYS = 3
 # Preise über diesem Betrag (€/kWh) gelten als unglaubwürdig -> Hinweis.
 HIGH_PRICE = 2.0
-# Preise und Stundenwerte werden im laufenden Betrieb höchstens so oft geschrieben
-# (Sekunden). Nach einem Absturz holen die erneut gelesenen Tage das Fehlende nach.
-LAZY_SAVE_DELAY = 86400
-# Beim ersten Einlesen der Historie nach so vielen Blöcken zwischenspeichern.
-SAVE_EVERY_CHUNKS = 6
+# So viele Tage hebt Home Assistant 5-Minuten-Werte normalerweise auf. Nur daraus
+# lassen sich Viertelstunden bilden.
+FINE_DAYS = 11
 # Netzzähler dürfen so viel später beginnen als die PV-Anlage, ohne Hinweis (Sekunden).
 GRID_START_TOLERANCE = 86400
